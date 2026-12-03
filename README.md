@@ -100,3 +100,7 @@ quantforge backtest run <contract> --config <experiment> --costs <profile>
 | Engine | [docs/spec/BACKTEST_ENGINE.md](docs/spec/BACKTEST_ENGINE.md) |
 | Strategy spec format | [docs/spec/STRATEGY_SCHEMA.md](docs/spec/STRATEGY_SCHEMA.md) |
 | Strategy reviews | [docs/reviews/](docs/reviews/) |
+
+## License
+
+[MIT](LICENSE). The license covers this repository's code and documents, not the cited papers or the market data, which belong to their owners.
