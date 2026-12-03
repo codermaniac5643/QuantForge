@@ -88,7 +88,7 @@ quantforge backtest run <contract> --config <experiment> --costs <profile>
 
 - Research and extraction pipelines: working; five strategies extracted and reviewed.
 - Backtest engine: long-only daily and monthly strategies. Short selling, futures, single-stock universes and intraday strategies are not built.
-- Tests at the time of writing: 1160 passed, 5 skipped, 3 failed. The three failures are pre-screening tests that expect a paper to be skipped on an error, while the code lets it proceed.
+- Tests at the time of writing: 1163 passed, 5 skipped.
 
 ## Documentation
 

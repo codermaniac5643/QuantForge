@@ -95,7 +95,6 @@ The first outputs were not usable without fixes. The Century paper took repeated
 
 | Question | Detail | Suggestion made |
 |---|---|---|
-| Screener on error | Code proceeds; `CLAUDE.md` and 3 tests expect skip | Keep proceeding, update the tests |
 | Extraction model | `scratch/test_extraction.py` uses `gpt-5.4-mini` for all calls; the CLI uses `gpt-6-luna` for all calls | Not decided |
 | `scratch/phase_gate.py` | It approves specs by itself | Remove that step |
 | `docs/planning/SEED_CORPUS.md` | Contains a wrong SSRN ID (1720139) | Correct it; verify titles of any new ID |
@@ -132,7 +131,7 @@ The approved base spec keeps formulas as printed. Corrections above are backtest
 ## 9. How to work on it
 
 ```bash
-python3 -m pytest -q      # 2026-12-03 after M26: 1160 passed, 5 skipped, 3 failed (screener, see section 7)
+python3 -m pytest -q      # 2026-12-03, screener tests updated to fail open: 1163 passed, 5 skipped
 
 # Add a manually downloaded SSRN PDF
 quantforge research ingest --file <pdf> --source ssrn --source-id <id> --process

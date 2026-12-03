@@ -355,11 +355,11 @@ result = await screen_paper(
 result.proceed       # bool — whether to run full extraction
 result.reason        # str — why the screener decided this
 result.signals_found # list[str] — trading signals detected
-result.success       # bool — whether the LLM call succeeded
+result.success       # bool — stays True when a failed screen lets the paper through; read result.reason
 ```
 
 **Defaults:** Empty or whitespace abstract → `proceed=True` without an LLM call.  
-**On error:** Malformed JSON, provider error, or budget exhaustion → `proceed=False` (safe skip).  
+**On error:** Malformed JSON after one retry, provider error, or budget exhaustion → `proceed=True` (fail open); `reason` says what failed.  
 **Cost:** ~$0.00005 per paper (300 input tokens, temperature=0.0).
 
 ---

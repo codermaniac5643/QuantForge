@@ -147,10 +147,10 @@ async def test_screen_no_abstract_whitespace_defaults_to_proceed():
     budget._provider.complete.assert_not_called()
 
 
-# --- Error handling ---
+# --- Error handling: fail open, a failed screen is not a reason to skip ---
 
 @pytest.mark.asyncio
-async def test_screen_malformed_json_defaults_to_skip():
+async def test_screen_malformed_json_defaults_to_proceed():
     provider = MagicMock()
     provider.model = "gpt-4o-mini"
     provider.complete = AsyncMock(return_value=LLMResponse(
@@ -171,13 +171,13 @@ async def test_screen_malformed_json_defaults_to_skip():
         abstract=SAMPLE_ABSTRACT,
         budget_manager=budget,
     )
-    assert result.proceed is False
-    assert result.success is False
-    assert result.error is not None
+    assert result.proceed is True
+    assert "unparseable after retry" in result.reason
+    assert provider.complete.await_count == 2
 
 
 @pytest.mark.asyncio
-async def test_screen_provider_error_defaults_to_skip():
+async def test_screen_provider_error_defaults_to_proceed():
     provider = MagicMock()
     provider.model = "gpt-4o-mini"
     provider.complete = AsyncMock(
@@ -194,15 +194,16 @@ async def test_screen_provider_error_defaults_to_skip():
         abstract=SAMPLE_ABSTRACT,
         budget_manager=budget,
     )
-    assert result.proceed is False
-    assert result.success is False
-    assert "provider down" in result.error
+    assert result.proceed is True
+    assert "provider error" in result.reason
 
 
 @pytest.mark.asyncio
-async def test_screen_budget_exhausted_defaults_to_skip():
+async def test_screen_budget_exhausted_defaults_to_proceed():
+    provider = MagicMock()
+    provider.complete = AsyncMock()
     budget = BudgetManager(
-        provider=MagicMock(),
+        provider=provider,
         max_spend_usd=0.0,
         warn_at_usd=0.0,
         enabled=True,
@@ -212,7 +213,8 @@ async def test_screen_budget_exhausted_defaults_to_skip():
         abstract=SAMPLE_ABSTRACT,
         budget_manager=budget,
     )
-    assert result.proceed is False
+    assert result.proceed is True
+    provider.complete.assert_not_called()
 
 
 # --- ScreeningResult helpers ---

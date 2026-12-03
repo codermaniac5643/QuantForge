@@ -146,7 +146,7 @@ tests/strategy/extraction/
 - Single cheap LLM call on title + abstract only
 - Returns `ScreeningResult` with `proceed: bool`, `reason`, `signals_found`, token counts
 - Empty/whitespace abstract → proceed without LLM call
-- Errors (malformed JSON, provider error, budget exhausted) → skip safely
+- Errors (malformed JSON after one retry, provider error, budget exhausted) → proceed (fail open); the reason says what failed
 - Cost: ~$0.00005 per paper
 
 ### 2. Keyword Boost in Router (`router.py`)
