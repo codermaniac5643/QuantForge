@@ -105,6 +105,18 @@ Architecture V2 must not be started without explicit approval.
 
 ## 8. Backtest phase: inputs already settled
 
+The approved plan and roadmap is [docs/planning/BACKTEST_PHASE_PLAN.md](planning/BACKTEST_PHASE_PLAN.md). The paragraph and table below predate it.
+
+**M19 is built (2026-12-03):** contract schema and checker, experiment config and run fingerprint, `backtest_runs` table (migration 003, applied), `quantforge backtest contract check|show`, contracts for Faber and Century ([schema](spec/BACKTEST_CONTRACT_SCHEMA.md)). Both contracts have no errors and wait only for capabilities (M21). The user accepted both tie rules (`faber#1`, `century#7`) and ruled that in future such open choices are theirs to make, never defaulted (`quantforge backtest contract decide`). The user also chooses the cost profile on every run, and reports show it beside the paper's own costs. No cost profile exists yet. No default-risk contract yet. 
+**M20 is built (2026-12-03):** data store, checks, preparation and downloads ([data notes](spec/BACKTEST_DATA.md)). Century's data is downloaded and checked; the market benchmark from it matches the paper. **Faber will be tested on ETFs, about 2006 to today** (user's choice); the price files are not yet supplied.
+**M21 is built (2026-12-03):** indicators, conditions, sizing, exposure cap and trailing stop (`backtesting/capabilities.py`), and import of the user's own price files. Both contracts are `READY`: the user accepted the suggested Century conventions (average of the first N days; sample standard deviation), recorded in contract version 2.
+**M22 is built (2026-12-03):** engine core and cost models ([engine notes](spec/BACKTEST_ENGINE.md)). Each experiment must state `cost_profile`, `missing_bars` and `held_without_price`; no cost profile is defined yet.
+**M23 is built (2026-12-03):** contracts now produce orders (entries, exits, trailing stop, sizing, cap) and the 2% variant exists as `faber_gtaa_default_risk.json` and `century_industry_trends_default_risk.json`; the user chose not to sell on an exact touch. An early Century run matches the paper closely (18.25% a year against 18.2%; table in the engine notes) but is not the M26 reproduction. 
+**M24 is built (2026-12-03):** `quantforge backtest run|report|compare`, metrics, paper comparison ([run notes](spec/BACKTEST_RUNS.md)). 
+**Default stop (user, 2026-12-03):** a close below the 2% level sells; the 2.5% level sells on touch (open if it gaps below); an exact touch of 2% does not sell. Built, in both `*_default_risk.json` contracts.
+**M26 passed (2026-12-03):** Century reproduced (18.25% / 1.38 / 33.4% against 18.2% / 1.39 / 33%); with the user's 0.10% cost 15.04%. Century's 2% variant cannot run on industry returns (no daily lows). 
+**M25 done (2026-12-03):** Faber on ETFs 2007-04 to 2026-11: 4.79% a year, Sharpe 0.48, drawdown 10.8% at 0.10% cost, against 5.12%, 0.28, 46.6% for holding the same five. Next: M27 (time series momentum; needs futures data, the user's decision). Tests: see section 9.
+
 **Nothing is planned or built.** The user asked for this document before planning. The last proposal, not yet accepted: write a plan for review before any code, and build first on Faber (monthly, five assets, no formulas), then Century.
 
 | Strategy | Decision or caution |
@@ -120,7 +132,7 @@ The approved base spec keeps formulas as printed. Corrections above are backtest
 ## 9. How to work on it
 
 ```bash
-python3 -m pytest -q      # 2026-12-03: 980 passed, 5 skipped, 3 failed (screener, see section 7)
+python3 -m pytest -q      # 2026-12-03 after M26: 1160 passed, 5 skipped, 3 failed (screener, see section 7)
 
 # Add a manually downloaded SSRN PDF
 quantforge research ingest --file <pdf> --source ssrn --source-id <id> --process

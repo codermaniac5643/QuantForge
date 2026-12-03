@@ -1,0 +1,351 @@
+# src/quantforge/cli/commands/backtest.py
+"""
+quantforge backtest contract check <file>   deterministic checks
+quantforge backtest contract show <file>    contract beside the rules it cites
+quantforge backtest contract decide <file>  you answer the open tie questions
+quantforge backtest data fetch|import|list|check   market data snapshots
+quantforge backtest run <contract> --config <file> --costs <profile>
+quantforge backtest report|compare <run_id>
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import click
+import httpx
+from sqlalchemy.exc import SQLAlchemyError
+
+from quantforge.backtesting.data.checks import Thresholds, check_against_contract, check_data
+from quantforge.backtesting.data.sources import fetch
+from quantforge.backtesting.data.store import DatasetError, DatasetInfo, list_datasets, load_dataset
+from quantforge.backtesting.engine import EngineError
+from quantforge.backtesting.experiment import ExperimentConfig, load_backtest_paths
+from quantforge.backtesting.report import comparison_table, shown
+from quantforge.backtesting.runner import RunOutcome, run_backtest
+from quantforge.backtesting.checker import (
+    DEFAULT_RISK_CONFIG,
+    ContractState, check_contract, cited, open_conventions, open_ties,
+)
+from quantforge.backtesting.contract import (
+    CONVENTION_CHOICES, TIE_CHOICES, StrategyContract, load_contract,
+)
+from quantforge.backtesting.data.importer import import_prices
+from quantforge.backtesting.variants import default_risk_variant
+from quantforge.strategy.defaults import load_default_risk_pct, load_default_touch_risk_pct
+from quantforge.database.connection import get_session
+from quantforge.database.models.backtest import BacktestRunRecord
+from quantforge.database.models.paper import PaperRecord  # noqa: F401 — FK
+from quantforge.database.repositories.backtest import BacktestRunRepository
+from quantforge.database.repositories.strategy import StrategyRepository
+
+
+BACKTEST_CONFIG = Path("config") / "backtest.json"
+
+
+def load_spec(strategy_id) -> tuple[dict, str]:
+    """The spec file's content and its status in the database (the authority)."""
+    with get_session() as session:
+        record = StrategyRepository(session).get_by_id(strategy_id)
+        if record is None:
+            raise click.ClickException(f"strategy {strategy_id} is not in the database")
+        status, file_path = str(getattr(record.status, "value", record.status)), record.file_path
+    if not file_path or not Path(file_path).is_file():
+        raise click.ClickException(f"spec file is missing: {file_path}")
+    return json.loads(Path(file_path).read_text(encoding="utf-8")), status
+
+
+def _open(path: Path) -> tuple[StrategyContract, dict, str]:
+    try:
+        contract = load_contract(path)
+    except ValueError as e:  # bad JSON or schema
+        raise click.ClickException(f"{path}: {e}") from e
+    spec, status = load_spec(contract.strategy_id)
+    return contract, spec, status
+
+
+@click.group("contract")
+def contract_group() -> None:
+    """Strategy contracts."""
+
+
+@contract_group.command("check")
+@click.argument("contract_file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+def contract_check_cmd(contract_file: Path) -> None:
+    """Check a contract against its approved spec."""
+    contract, spec, status = _open(contract_file)
+    report = check_contract(contract, spec, status, Path.cwd())
+    click.echo(f"{contract.title}: {report.state.value}")
+    for heading, items in (("Errors", report.errors),
+                           ("To decide", report.clarifications),
+                           ("Not built yet", report.missing_capabilities)):
+        if items:
+            click.echo(f"\n{heading}:")
+            for item in items:
+                click.echo(f"  - {item}")
+    if report.warmup_bars is not None:
+        click.echo(f"\nWarmup: {report.warmup_bars} bars of {contract.bar}")
+    if report.state is ContractState.INVALID:
+        sys.exit(1)
+
+
+@contract_group.command("add-default-risk")
+@click.argument("contract_file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+def contract_add_default_risk_cmd(contract_file: Path) -> None:
+    """Write the variant of a contract with QuantForge's default risk stop."""
+    contract, spec, status = _open(contract_file)
+    try:
+        variant = default_risk_variant(contract, load_default_risk_pct(DEFAULT_RISK_CONFIG),
+                                       load_default_touch_risk_pct(DEFAULT_RISK_CONFIG))
+    except (OSError, ValueError) as e:
+        raise click.ClickException(str(e)) from e
+    report = check_contract(variant, spec, status, Path.cwd())
+    if report.errors:
+        raise click.ClickException("; ".join(report.errors))
+    target = contract_file.with_name(f"{variant.contract_id}.json")
+    if target.exists():
+        raise click.ClickException(f"{target} already exists; it is not overwritten")
+    body = variant.model_dump(mode="json", exclude_none=True)
+    target.write_text(json.dumps(body, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    click.echo(f"{target}: {report.state.value}")
+    for item in report.clarifications:
+        click.echo(f"  to decide: {item}")
+
+
+@contract_group.command("show")
+@click.argument("contract_file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+def contract_show_cmd(contract_file: Path) -> None:
+    """Print each part of a contract beside the rules and decisions it cites."""
+    contract, spec, _ = _open(contract_file)
+    texts = {f"spec:{r['rule_id']}": r["description"]
+             for data in spec["pillars"].values() for r in data.get("rules") or []}
+    texts |= {f"decision:{d.id}": f"[{d.status}] {d.text}" for d in contract.decisions}
+    body = contract.model_dump(mode="json", exclude_none=True)
+    click.echo(f"{contract.title}\n")
+    for where, sources, numbers in cited(contract):
+        part: object = body
+        for key in where.replace("]", "").replace("[", ".").split("."):
+            part = part[int(key)] if isinstance(part, list) else part[key]
+        part = {k: v for k, v in part.items() if k != "sources"} if isinstance(part, dict) else part
+        click.echo(f"{where}: {json.dumps(part)}")
+        for source in sources:
+            click.echo(f"    {source}  {texts.get(source, '(not found)')}")
+    if contract.not_used:
+        click.echo("\nSpec rules not used:")
+        for item in contract.not_used:
+            click.echo(f"  {item.rule_id}: {item.reason}")
+
+
+@contract_group.command("decide")
+@click.argument("contract_file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--by", "decided_by", required=True, help="Your name or ID, recorded with each choice.")
+def contract_decide_cmd(contract_file: Path, decided_by: str) -> None:
+    """Answer the open questions yourself. Nothing is preselected."""
+    contract = load_contract(contract_file)
+    pending = [("ties", c, TIE_CHOICES[c]) for c in open_ties(contract)]
+    pending += [("conventions", c, CONVENTION_CHOICES[c]) for c in open_conventions(contract)]
+    if not pending:
+        click.echo("No open questions.")
+        return
+    data = json.loads(contract_file.read_text(encoding="utf-8"))
+    for section, case, choices in pending:
+        rules = list(choices)
+        click.echo(f"\n{contract.title}: {case}")
+        for number, rule in enumerate(rules, 1):
+            click.echo(f"  {number}. {choices[rule]}")
+        answer = click.prompt("Your choice", type=click.IntRange(1, len(rules)))
+        rule = rules[answer - 1]
+        decision_id = f"{contract.contract_id}#{case}"
+        data.setdefault("decisions", []).append({
+            "id": decision_id, "text": choices[rule], "status": "accepted",
+            "decided_by": decided_by, "recorded_in": contract_file.as_posix(),
+        })
+        data.setdefault(section, []).append(
+            {"case": case, "rule": rule, "sources": [f"decision:{decision_id}"]})
+    StrategyContract.model_validate(data)
+    data["contract_version"] += 1
+    temporary = contract_file.with_suffix(".tmp")
+    temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    temporary.replace(contract_file)
+    click.echo(f"\nSaved as contract version {data['contract_version']}.")
+
+
+def _config() -> dict:
+    return json.loads(BACKTEST_CONFIG.read_text(encoding="utf-8"))
+
+
+@click.group("data")
+def data_group() -> None:
+    """Market data."""
+
+
+@data_group.command("fetch")
+@click.argument("source")
+def data_fetch_cmd(source: str) -> None:
+    """Download a configured source into a new dated snapshot."""
+    paths = load_backtest_paths(BACKTEST_CONFIG)
+    try:
+        manifest = fetch(source, _config()["sources"], paths.data_dir)
+    except (DatasetError, httpx.HTTPError) as e:
+        raise click.ClickException(str(e)) from e
+    click.echo(f"{manifest.dataset_id}: {len(manifest.columns)} series, {manifest.rows} rows, "
+               f"{manifest.start} to {manifest.end}")
+
+
+@data_group.command("import")
+@click.argument("name")
+@click.option("--asset", "assets", multiple=True, required=True, help="asset_name=path/to/file.csv")
+@click.option("--date-column", required=True)
+@click.option("--price-column", required=True, help="Use the column adjusted for dividends and splits.")
+@click.option("--date-format", default="%Y-%m-%d", show_default=True)
+@click.option("--adjustment", required=True, type=click.Choice(["total_return", "price"]),
+              help="What the price column includes. You state it; it is not guessed.")
+@click.option("--source", required=True, help="Where you downloaded the files from.")
+@click.option("--open-column", help="Needed with --low-column for stops that sell on touch.")
+@click.option("--low-column")
+@click.option("--unadjusted-close-column",
+              help="Raw close: open and low are then adjusted by price / raw close.")
+@click.option("--open-low-adjusted", is_flag=True, help="Open and low are already adjusted like the price.")
+def data_import_cmd(name: str, assets: tuple[str, ...], date_column: str, price_column: str,
+                    date_format: str, adjustment: str, source: str, open_column: str | None,
+                    low_column: str | None, unadjusted_close_column: str | None,
+                    open_low_adjusted: bool) -> None:
+    """Import daily price CSVs you downloaded, one per asset."""
+    files: dict[str, Path] = {}
+    for item in assets:
+        asset, _, path = item.partition("=")
+        if not asset or not Path(path).is_file() or asset in files:
+            raise click.ClickException(f"--asset needs a new asset_name=existing_file: {item!r}")
+        files[asset] = Path(path)
+    paths = load_backtest_paths(BACKTEST_CONFIG)
+    info = DatasetInfo(source=source, url="imported by the user", description=f"User price files: {name}",
+                       frequency="1d", kind="levels", adjustment=adjustment, survivorship="not_applicable")
+    if bool(open_column) != bool(low_column):
+        raise click.ClickException("give --open-column and --low-column together")
+    if open_column and bool(unadjusted_close_column) == open_low_adjusted:
+        raise click.ClickException(
+            "say how open and low are adjusted: --unadjusted-close-column or --open-low-adjusted")
+    stamp = f"{datetime.now(timezone.utc):%Y%m%d}"
+    dataset_id = f"{name}_{stamp}"
+    try:
+        if open_column:
+            for kind, column in (("open", open_column), ("low", low_column)):
+                extra = import_prices(f"{name}_{kind}_{stamp}", files, info, paths.data_dir, date_column,
+                                      column, date_format, adjust=(price_column, unadjusted_close_column)
+                                      if unadjusted_close_column else None)
+                click.echo(f"{extra.dataset_id}: {kind} prices")
+        m = import_prices(dataset_id, files, info, paths.data_dir, date_column, price_column, date_format)
+    except (DatasetError, ValueError) as e:
+        raise click.ClickException(str(e)) from e
+    click.echo(f"{m.dataset_id}: {len(m.columns)} assets, {m.rows} dates, {m.start} to {m.end}")
+
+
+@data_group.command("list")
+def data_list_cmd() -> None:
+    """List stored snapshots."""
+    for m in list_datasets(load_backtest_paths(BACKTEST_CONFIG).data_dir):
+        click.echo(f"{m.dataset_id}  {m.kind} {m.frequency}  {len(m.columns)} series  "
+                   f"{m.start} to {m.end}")
+
+
+@data_group.command("check")
+@click.argument("dataset_id")
+@click.option("--contract", "contract_file", type=click.Path(exists=True, dir_okay=False, path_type=Path),
+              help="Also check the data can serve this contract's universe.")
+def data_check_cmd(dataset_id: str, contract_file: Path | None) -> None:
+    """Check a stored snapshot."""
+    paths = load_backtest_paths(BACKTEST_CONFIG)
+    try:
+        dataset = load_dataset(paths.data_dir, dataset_id)
+    except DatasetError as e:
+        raise click.ClickException(str(e)) from e
+    report = check_data(dataset.frame, dataset.manifest, Thresholds(**_config()["checks"]))
+    if contract_file:
+        report.errors += check_against_contract(load_contract(contract_file), dataset.manifest)
+    click.echo(f"{dataset_id}: {'REFUSED' if report.errors else 'accepted'}")
+    for heading, items in (("Errors", report.errors), ("Worth knowing", report.warnings)):
+        if items:
+            click.echo(f"\n{heading}:")
+            for item in items:
+                click.echo(f"  - {item}")
+    if report.errors:
+        sys.exit(1)
+
+
+@click.group("backtest")
+def backtest_group() -> None:
+    """Backtest commands."""
+
+
+@backtest_group.command("run")
+@click.argument("contract_file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--config", "config_file", required=True,
+              type=click.Path(exists=True, dir_okay=False, path_type=Path), help="Experiment file.")
+@click.option("--costs", required=True, help="Cost profile from config/backtest.json. Asked every run.")
+def backtest_run_cmd(contract_file: Path, config_file: Path, costs: str) -> None:
+    """Run a contract on an experiment's data, with your costs and the paper's."""
+    contract, spec, status = _open(contract_file)
+    try:
+        settings = json.loads(config_file.read_text(encoding="utf-8"))
+        if "cost_profile" in settings:
+            raise click.ClickException("leave cost_profile out of the experiment file; give --costs each run")
+        config = ExperimentConfig(**settings, cost_profile=costs)
+        paths = load_backtest_paths(BACKTEST_CONFIG)
+        outcome = run_backtest(contract, config, spec=spec, spec_status=status, repo_root=Path.cwd(),
+                               paths=paths, app_config=BACKTEST_CONFIG)
+    except (ValueError, EngineError, OSError) as e:
+        raise click.ClickException(str(e)) from e
+    try:
+        record_run(contract, outcome)
+    except SQLAlchemyError as e:
+        click.echo(f"Results are saved, but the run was not recorded in the database: {e}", err=True)
+    main = outcome.metrics["cases"][outcome.metrics["main"]]
+    click.echo(f"{outcome.run_id}: {outcome.status}")
+    for metric in ("annual_return", "volatility", "sharpe_ratio", "max_drawdown"):
+        click.echo(f"  {metric.replace('_', ' ')}: {shown(main[metric], metric)}")
+    click.echo(f"Report: {outcome.folder / 'report.md'}")
+
+
+def record_run(contract: StrategyContract, outcome: RunOutcome) -> None:
+    main = outcome.metrics["cases"][outcome.metrics["main"]]
+    summary = {k: main[k] for k in ("annual_return", "volatility", "sharpe_ratio", "max_drawdown",
+                                    "positions_closed", "final_equity")}
+    with get_session() as session:
+        repo = BacktestRunRepository(session)
+        record = repo.create(BacktestRunRecord(
+            strategy_id=contract.strategy_id, variant=contract.variant, contract_id=contract.contract_id,
+            contract_version=contract.contract_version, fingerprint=outcome.fingerprint,
+            status="RUNNING", results_path=str(outcome.folder)))
+        repo.finish(record.id, outcome.status, summary)
+        session.commit()
+
+
+def _run_folder(run_id: str) -> Path:
+    results = load_backtest_paths(BACKTEST_CONFIG).results_dir
+    folder = results / run_id
+    if Path(run_id).name != run_id or not (folder / "report.md").is_file():
+        known = sorted(p.name for p in results.glob("*") if (p / "report.md").is_file())
+        raise click.ClickException(f"no run {run_id!r} (saved: {', '.join(known) or 'none'})")
+    return folder
+
+
+@backtest_group.command("report")
+@click.argument("run_id")
+def backtest_report_cmd(run_id: str) -> None:
+    """Print a saved run's report."""
+    click.echo((_run_folder(run_id) / "report.md").read_text(encoding="utf-8"))
+
+
+@backtest_group.command("compare")
+@click.argument("run_id")
+def backtest_compare_cmd(run_id: str) -> None:
+    """Print a saved run beside the paper's figures."""
+    metrics = json.loads((_run_folder(run_id) / "metrics.json").read_text(encoding="utf-8"))
+    click.echo(comparison_table(metrics["comparison"]))
+
+
+backtest_group.add_command(contract_group)
+backtest_group.add_command(data_group)

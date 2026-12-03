@@ -69,6 +69,12 @@ The paper has no stop, so your rule applies. A 20% position loses 2% of total ca
 - Added the allocation tables and results tables; removed general market commentary that had been listed as results.
 - Made 2x leverage its own variation.
 
+## Open backtest question (raised while writing the contract)
+
+| # | Question | Suggested choice | Your decision |
+|---|---|---|---|
+| 1 | What if the month-end close exactly equals the 10-month average? | Keep the current position or cash | **Accepted** by you (2026-12-03) |
+
 ## Verdict
 
 Approved. The buy and sell rules, timing and sizing match the PDF and are complete enough to backtest.

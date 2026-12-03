@@ -1,0 +1,17 @@
+{
+  "experiment_id": "century_reproduction",
+  "contract_id": "century_industry_trends",
+  "datasets": {
+    "french_48_industries": "french48_vw_daily_20261203",
+    "tbill_1m": "french_tbill1m_daily_20261203"
+  },
+  "start": "1926-07-01",
+  "end": "2024-03-31",
+  "starting_capital": 100000,
+  "currency": "USD",
+  "metric_convention": "century",
+  "data_fidelity": "paper_source",
+  "missing_bars": "skip",
+  "held_without_price": "hold",
+  "stop_start": "fill_bar"
+}

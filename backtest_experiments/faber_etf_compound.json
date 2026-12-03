@@ -1,0 +1,21 @@
+{
+  "experiment_id": "faber_etf_compound",
+  "contract_id": "faber_gtaa",
+  "datasets": {
+    "us_large_cap": "faber_etf_20261203",
+    "foreign_developed": "faber_etf_20261203",
+    "us_10y_bond": "faber_etf_20261203",
+    "commodities": "faber_etf_20261203",
+    "reits": "faber_etf_20261203",
+    "tbill_3m": "fred_tbill3m_monthly_20261203"
+  },
+  "start": "2007-04-30",
+  "end": "2026-11-30",
+  "starting_capital": 100000,
+  "currency": "USD",
+  "metric_convention": "faber",
+  "data_fidelity": "proxy",
+  "missing_bars": "skip",
+  "held_without_price": "hold",
+  "rate_conversion": "compound"
+}

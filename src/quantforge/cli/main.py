@@ -24,6 +24,10 @@ Usage:
     quantforge strategy variant create <id>
     quantforge strategy variant list <paper_id>
     quantforge strategy variant show <id>
+    quantforge backtest contract check <file>
+    quantforge backtest contract show <file>
+    quantforge backtest contract decide <file>
+    quantforge backtest data fetch|import|list|check
 """
 
 import click
@@ -41,6 +45,7 @@ from quantforge.cli.commands.strategy_status import strategy_status_cmd
 from quantforge.cli.commands.strategy_report import strategy_report_cmd
 from quantforge.cli.commands.strategy_review import review_group
 from quantforge.cli.commands.strategy_variant import variant_group
+from quantforge.cli.commands.backtest import backtest_group
 
 
 @click.group()
@@ -73,3 +78,5 @@ strategy_group.add_command(strategy_status_cmd, name="status")
 strategy_group.add_command(strategy_report_cmd, name="report")
 strategy_group.add_command(review_group, name="review")
 strategy_group.add_command(variant_group, name="variant")
+
+cli.add_command(backtest_group)

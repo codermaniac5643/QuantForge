@@ -148,6 +148,7 @@ Reported results for comparison: IRR 18.2%, volatility 12.6%, Sharpe 1.39, maxim
 | 4 | The volatility formula for σ is not given. | Standard deviation of the last 14 daily returns | **Accepted** (2026-12-03, delegated) |
 | 5 | `N` when some assets have no data yet (ETFs start on different dates). | Number of assets available on that day | **Accepted** (2026-12-03, delegated) |
 | 6 | Slippage is mentioned but no rate is given. | Choose a rate and report results with and without it | **Accepted** (2026-12-03, delegated) |
+| 7 | What if the close exactly equals the trailing stop? (raised while writing the backtest contract) | Stay in the trade; sell only on a close below it | **Accepted** by you (2026-12-03) |
 
 The suggested choices are mine, not the paper's.
 

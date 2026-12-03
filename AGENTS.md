@@ -41,6 +41,10 @@ QuantForge has completed its research phase. **The current scope is strategy ext
 - Backtest period extraction rule (Fix 3) — prompt change, mock tests
 - Validator formula/split flags (Fix 4) — dataclass + prompt + parse
 
+### Approved on 2026-12-03: backtest phase
+
+The backtest phase in `docs/planning/BACKTEST_PHASE_PLAN.md` is authorised, milestone by milestone. It makes no LLM calls and holds no strategy-specific engine code. The list below still applies to everything that plan does not cover.
+
 ### Out of scope unless explicitly approved
 
 - Strategy execution or signal-generation engines

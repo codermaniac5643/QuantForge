@@ -41,6 +41,7 @@
         ]
     },
     "defaults": {
-        "risk_per_trade_pct": 2.0
+        "risk_per_trade_pct": 2.0,
+        "risk_per_trade_touch_pct": 2.5
     }
 }

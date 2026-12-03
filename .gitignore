@@ -33,6 +33,10 @@ logs/
 scratch/iterations/
 scratch/temp.md
 
+# Backtest data and output (local only)
+market_data/
+backtest_results/
+
 # Local editor/agent settings
 .claude/
 

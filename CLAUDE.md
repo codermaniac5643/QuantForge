@@ -13,6 +13,8 @@
 
 Documentation layout:
 
+Backtest phase (approved 2026-12-03): `docs/planning/BACKTEST_PHASE_PLAN.md`; contract format in `docs/spec/BACKTEST_CONTRACT_SCHEMA.md`.
+
 | Folder | Contents |
 |---|---|
 | `docs/spec/` | Project spec, strategy schema, data model |

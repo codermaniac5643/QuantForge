@@ -24,12 +24,19 @@ DEFAULT_RISK_VARIANT_NAME = "default_risk"
 
 def load_default_risk_pct(config_path: Path) -> float:
     """Risk per trade, in percent of total capital, from strategy.json."""
+    return _load_pct(config_path, "risk_per_trade_pct")
+
+
+def load_default_touch_risk_pct(config_path: Path) -> float:
+    """The lower emergency level that sells on touch, from strategy.json."""
+    return _load_pct(config_path, "risk_per_trade_touch_pct")
+
+
+def _load_pct(config_path: Path, key: str) -> float:
     data = json.loads(config_path.read_text(encoding="utf-8"))
-    value = data.get("defaults", {}).get("risk_per_trade_pct")
+    value = data.get("defaults", {}).get(key)
     if not isinstance(value, (int, float)) or not 0 < value <= 100:
-        raise ValueError(
-            f"{config_path}: defaults.risk_per_trade_pct must be a number in (0, 100]."
-        )
+        raise ValueError(f"{config_path}: defaults.{key} must be a number in (0, 100].")
     return float(value)
 
 
