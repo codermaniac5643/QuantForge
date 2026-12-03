@@ -51,6 +51,25 @@ The "default stop" is a QuantForge addition for papers with no risk management, 
 
 Full tables, settings and run IDs: [Backtest runs](docs/spec/BACKTEST_RUNS.md).
 
+### The Century breakout on Indian sector indices
+
+The same buy and sell rules on eight NSE sector indices (Bank, IT, FMCG, Pharma, Auto, Metal, Media, Realty), January 2012 to October 2026. **Not a reproduction:** another market and far fewer series. Idle cash earns India's 3-month interbank rate; borrowing pays 3 points more.
+
+| | Yearly return | Volatility | Sharpe ratio | Worst drawdown |
+|---|---|---|---|---|
+| Breakout, same-day fill, no costs | 14.04% | 12.90% | 1.08 | 21.7% |
+| Breakout, same-day fill, 0.10% | 11.46% | 12.94% | 0.90 | 23.7% |
+| Breakout, next-day fill, 0.10% | 10.55% | 13.23% | 0.83 | 24.9% |
+| Nifty 50, buy and hold, no costs | 11.64% | 15.99% | 0.77 | 38.4% |
+| The eight indices equally weighted, no costs | 12.61% | 16.77% | 0.79 | 46.0% |
+| Cash at the interbank rate | 6.69% | | | |
+
+- **It did not earn more than the Nifty 50.** It had a much smaller worst fall.
+- The Sharpe ratios ignore the cash rate, as the paper does. Above cash, return divided by volatility is roughly 0.37 for the breakout and 0.31 for the Nifty 50.
+- It trailed the Nifty 50 in 2012-2019 (10.3% against 13.1% a year) and led it from 2020 (12.8% against 9.9%). It lost money in 2025 and in 2026 to October.
+- It borrows up to 100% of capital and trades about 23 times its capital a year.
+- Price indices leave out dividends, the indices cannot be bought directly, and the sectors were chosen knowing their history.
+
 ## How the backtest stays honest
 
 - Every number in a contract must appear in the spec rule or recorded decision it cites; a superseded or edited spec invalidates the contract.
@@ -78,6 +97,8 @@ Main commands:
 quantforge research --help
 quantforge strategy --help          # extraction and review; extraction calls a paid LLM
 quantforge backtest data fetch french48_vw_daily
+quantforge backtest data indices sector_indices               # NSE sector indices from Upstox
+quantforge backtest data nse download --from 2010-01-01       # every NSE stock; safe to stop and resume
 quantforge backtest contract check backtest_contracts/faber_gtaa.json
 quantforge backtest run <contract> --config <experiment> --costs <profile>
 ```
@@ -88,7 +109,8 @@ quantforge backtest run <contract> --config <experiment> --costs <profile>
 
 - Research and extraction pipelines: working; five strategies extracted and reviewed.
 - Backtest engine: long-only daily and monthly strategies. Short selling, futures, single-stock universes and intraday strategies are not built.
-- Tests at the time of writing: 1163 passed, 5 skipped.
+- Indian data: sector index history works. NSE daily stock files can be downloaded and read, but prices are **not yet adjusted** for splits, bonuses or demergers, so they cannot be backtested yet. Check NSE's and Upstox's terms before using their data.
+- Tests at the time of writing: 1182 passed, 5 skipped.
 
 ## Documentation
 
@@ -97,6 +119,7 @@ quantforge backtest run <contract> --config <experiment> --costs <profile>
 | Backtest plan and roadmap | [docs/planning/BACKTEST_PHASE_PLAN.md](docs/planning/BACKTEST_PHASE_PLAN.md) |
 | Contract format | [docs/spec/BACKTEST_CONTRACT_SCHEMA.md](docs/spec/BACKTEST_CONTRACT_SCHEMA.md) |
 | Data | [docs/spec/BACKTEST_DATA.md](docs/spec/BACKTEST_DATA.md) |
+| Indian stock data plan | [docs/planning/NSE_DATA_PLAN.md](docs/planning/NSE_DATA_PLAN.md) |
 | Engine | [docs/spec/BACKTEST_ENGINE.md](docs/spec/BACKTEST_ENGINE.md) |
 | Strategy spec format | [docs/spec/STRATEGY_SCHEMA.md](docs/spec/STRATEGY_SCHEMA.md) |
 | Strategy reviews | [docs/reviews/](docs/reviews/) |

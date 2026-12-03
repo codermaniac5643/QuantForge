@@ -19,7 +19,7 @@ import pandas as pd
 
 from quantforge.backtesting import ENGINE_VERSION
 from quantforge.backtesting.assemble import Assembled, assemble
-from quantforge.backtesting.checker import ContractState, check_contract
+from quantforge.backtesting.checker import ContractState, check_contract, cited
 from quantforge.backtesting.contract import StrategyContract
 from quantforge.backtesting.costs import cost_model_from_contract, load_cost_profile
 from quantforge.backtesting.data.checks import Thresholds
@@ -142,7 +142,9 @@ def run_backtest(
     if primary == "signal_close":
         flags.append("OPTIMISTIC TIMING: filled at the very close that gave the signal; compare the next-close columns")
     if contract.variant != "base":
-        flags.append(f"VARIANT {contract.variant}: includes rules QuantForge added")
+        added = any("quantforge_added" in sources for _, sources, _ in cited(contract))
+        flags.append(f"VARIANT {contract.variant}: " + (
+            "includes rules QuantForge added" if added else "differs from the paper by recorded decisions"))
     if main.status == "RUINED":
         flags.append("RUINED")
 

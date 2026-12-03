@@ -1,0 +1,460 @@
+{
+  "contract_schema": 1,
+  "contract_id": "century_india_sectors_default_risk",
+  "contract_version": 1,
+  "title": "Century breakout rules on 8 NSE sector indices + 2% default risk",
+  "strategy_id": "2621d85f-0df9-473e-b53b-2b9fabf8578c",
+  "paper_id": "7b869e4b-e3b9-45bd-b106-c3e23a077c8c",
+  "spec_version": 4,
+  "spec_sha256": "13c2fff1861a11d01e3bdc944e9d2f3889858741ac8c6bec3eac226954e67ef5",
+  "variant": "india_sectors_default_risk",
+  "bar": "1d",
+  "universe": {
+    "weights_use_available_assets": true,
+    "sources": [
+      "spec:asset_5",
+      "spec:port_5",
+      "spec:port_2",
+      "decision:century#5",
+      "decision:century_india#sectors"
+    ],
+    "assets": [
+      "nifty_bank",
+      "nifty_it",
+      "nifty_fmcg",
+      "nifty_pharma",
+      "nifty_auto",
+      "nifty_metal",
+      "nifty_media",
+      "nifty_realty"
+    ]
+  },
+  "data": {
+    "fields": [
+      "close"
+    ],
+    "adjustment": "price",
+    "sources": [
+      "spec:asset_5",
+      "spec:bt_1",
+      "decision:century_india#price_data"
+    ]
+  },
+  "indicators": {
+    "ema20": {
+      "kind": "ema",
+      "inputs": [
+        "close"
+      ],
+      "params": {
+        "period": 20.0
+      },
+      "sources": [
+        "spec:entry_3",
+        "spec:entry_5"
+      ]
+    },
+    "ema40": {
+      "kind": "ema",
+      "inputs": [
+        "close"
+      ],
+      "params": {
+        "period": 40.0
+      },
+      "sources": [
+        "spec:entry_4",
+        "spec:entry_6"
+      ]
+    },
+    "donchian_up20": {
+      "kind": "highest",
+      "inputs": [
+        "close"
+      ],
+      "params": {
+        "period": 20.0
+      },
+      "sources": [
+        "spec:entry_7",
+        "spec:entry_9"
+      ]
+    },
+    "donchian_down40": {
+      "kind": "lowest",
+      "inputs": [
+        "close"
+      ],
+      "params": {
+        "period": 40.0
+      },
+      "sources": [
+        "spec:entry_8",
+        "spec:entry_10"
+      ]
+    },
+    "change20": {
+      "kind": "mean_abs_change",
+      "inputs": [
+        "close"
+      ],
+      "params": {
+        "period": 20.0
+      },
+      "sources": [
+        "spec:entry_3",
+        "spec:entry_5"
+      ]
+    },
+    "change40": {
+      "kind": "mean_abs_change",
+      "inputs": [
+        "close"
+      ],
+      "params": {
+        "period": 40.0
+      },
+      "sources": [
+        "spec:entry_4",
+        "spec:entry_6"
+      ]
+    },
+    "keltner_up": {
+      "kind": "band_above",
+      "inputs": [
+        "ema20",
+        "change20"
+      ],
+      "params": {
+        "factor": 1.4,
+        "multiple": 2.0
+      },
+      "sources": [
+        "spec:entry_3",
+        "spec:entry_5"
+      ]
+    },
+    "keltner_down": {
+      "kind": "band_below",
+      "inputs": [
+        "ema40",
+        "change40"
+      ],
+      "params": {
+        "factor": 1.4,
+        "multiple": 2.0
+      },
+      "sources": [
+        "spec:entry_4",
+        "spec:entry_6"
+      ]
+    },
+    "upper_band": {
+      "kind": "min_of",
+      "inputs": [
+        "donchian_up20",
+        "keltner_up"
+      ],
+      "params": {},
+      "sources": [
+        "spec:entry_11"
+      ]
+    },
+    "lower_band": {
+      "kind": "max_of",
+      "inputs": [
+        "donchian_down40",
+        "keltner_down"
+      ],
+      "params": {},
+      "sources": [
+        "spec:exit_1"
+      ]
+    },
+    "daily_return": {
+      "kind": "pct_change",
+      "inputs": [
+        "close"
+      ],
+      "params": {},
+      "sources": [
+        "spec:size_4"
+      ]
+    },
+    "volatility14": {
+      "kind": "stdev",
+      "inputs": [
+        "daily_return"
+      ],
+      "params": {
+        "period": 14.0
+      },
+      "sources": [
+        "spec:size_4",
+        "decision:century#4"
+      ]
+    }
+  },
+  "long": {
+    "entry": {
+      "when": {
+        "op": "ge",
+        "args": [
+          "close",
+          {
+            "ref": "upper_band",
+            "lag": 1
+          }
+        ]
+      },
+      "sources": [
+        "spec:entry_12",
+        "spec:eligibility_1",
+        "spec:eligibility_3"
+      ]
+    }
+  },
+  "stops": [
+    {
+      "kind": "trailing",
+      "side": "long",
+      "level": "lower_band",
+      "ratchet": "favourable_only",
+      "initial": "level_on_entry_bar",
+      "check_against": "previous_bar_stop",
+      "sources": [
+        "spec:exit_1",
+        "spec:exit_2",
+        "spec:exit_3",
+        "decision:century#1",
+        "decision:century#2",
+        "decision:century#7"
+      ]
+    },
+    {
+      "kind": "capital_at_risk",
+      "side": "long",
+      "risk": {
+        "percent": 2.0
+      },
+      "sources": [
+        "quantforge_added",
+        "decision:century_industry_trends_default_risk#emergency_stop"
+      ],
+      "touch_risk": {
+        "percent": 2.5
+      }
+    }
+  ],
+  "fill": {
+    "mode": "signal_close",
+    "sources": [
+      "decision:century#3"
+    ]
+  },
+  "schedule": {
+    "evaluate": "every_bar",
+    "rebalance": "every_bar",
+    "sources": [
+      "spec:exit_4",
+      "spec:port_4"
+    ]
+  },
+  "sizing": {
+    "kind": "inverse_volatility",
+    "volatility": "volatility14",
+    "params": {
+      "target": {
+        "percent": 1.5
+      }
+    },
+    "sources": [
+      "spec:size_1",
+      "spec:size_2",
+      "spec:size_3",
+      "decision:century#5"
+    ]
+  },
+  "limits": [
+    {
+      "kind": "max_gross_exposure",
+      "method": "scale_all",
+      "params": {
+        "cap": {
+          "percent": 200.0
+        }
+      },
+      "sources": [
+        "spec:size_5",
+        "spec:size_6",
+        "spec:size_9",
+        "spec:eligibility_2"
+      ]
+    }
+  ],
+  "cash": {
+    "idle_earns": "india_3m",
+    "borrow_pays": "india_3m_plus_3",
+    "sources": [
+      "spec:exit_5",
+      "spec:port_1",
+      "spec:eligibility_5",
+      "decision:century_india#rates"
+    ]
+  },
+  "costs": {
+    "model": "none",
+    "params": {},
+    "sources": [
+      "spec:bt_7",
+      "spec:bt_10"
+    ]
+  },
+  "ties": [
+    {
+      "case": "stop_equality",
+      "rule": "stay_in_position",
+      "sources": [
+        "decision:century#7"
+      ]
+    },
+    {
+      "case": "risk_stop_equality",
+      "rule": "stay_in_position",
+      "sources": [
+        "decision:century_industry_trends_default_risk#risk_stop_equality"
+      ]
+    }
+  ],
+  "conventions": [
+    {
+      "case": "ema_start",
+      "rule": "average_of_first_period",
+      "sources": [
+        "decision:century_industry_trends#ema_start"
+      ]
+    },
+    {
+      "case": "volatility_divisor",
+      "rule": "sample",
+      "sources": [
+        "decision:century_industry_trends#volatility_divisor"
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "century#1",
+      "text": "Compare day t+1's close with the trailing stop fixed at the end of day t.",
+      "status": "accepted",
+      "recorded_in": "docs/reviews/century_industry_trends_review.md",
+      "decided_by": "Claude (delegated by Kushal K R)"
+    },
+    {
+      "id": "century#2",
+      "text": "The trailing stop starts at the Lower Band on the buy day.",
+      "status": "accepted",
+      "recorded_in": "docs/reviews/century_industry_trends_review.md",
+      "decided_by": "Claude (delegated by Kushal K R)"
+    },
+    {
+      "id": "century#3",
+      "text": "Fill at the signal day's close, and separately test the next day's close.",
+      "status": "accepted",
+      "recorded_in": "docs/reviews/century_industry_trends_review.md",
+      "decided_by": "Claude (delegated by Kushal K R)"
+    },
+    {
+      "id": "century#4",
+      "text": "Volatility is the standard deviation of the last 14 daily returns.",
+      "status": "accepted",
+      "recorded_in": "docs/reviews/century_industry_trends_review.md",
+      "decided_by": "Claude (delegated by Kushal K R)"
+    },
+    {
+      "id": "century#5",
+      "text": "N is the number of assets with data on that day (48 industries when all report).",
+      "status": "accepted",
+      "recorded_in": "docs/reviews/century_industry_trends_review.md",
+      "decided_by": "Claude (delegated by Kushal K R)"
+    },
+    {
+      "id": "century#7",
+      "text": "A close exactly equal to the trailing stop does not sell; selling needs a close below it.",
+      "status": "accepted",
+      "recorded_in": "docs/reviews/century_industry_trends_review.md",
+      "decided_by": "user"
+    },
+    {
+      "id": "century_industry_trends#ema_start",
+      "text": "Start the exponential average from the simple average of its first n bars.",
+      "status": "accepted",
+      "recorded_in": "backtest_contracts/century_industry_trends.json",
+      "decided_by": "user"
+    },
+    {
+      "id": "century_industry_trends#volatility_divisor",
+      "text": "Volatility as the sample standard deviation (divide by n-1).",
+      "status": "accepted",
+      "recorded_in": "backtest_contracts/century_industry_trends.json",
+      "decided_by": "user"
+    },
+    {
+      "id": "century_industry_trends_default_risk#risk_stop_equality",
+      "text": "Capital-at-risk stop: stay in the trade; exit only when the close goes below it.",
+      "status": "accepted",
+      "decided_by": "user",
+      "recorded_in": "backtest_contracts/century_industry_trends_default_risk.json"
+    },
+    {
+      "id": "century_industry_trends_default_risk#emergency_stop",
+      "status": "accepted",
+      "decided_by": "user",
+      "recorded_in": "backtest_contracts/century_industry_trends_default_risk.json",
+      "text": "Between the 2% and 2.5% levels only a close below the 2% level sells. At the 2.5% level sell during the day as soon as the price touches it, or at the open if the price opens below it."
+    },
+    {
+      "id": "century_india#sectors",
+      "text": "Test on the NSE Bank, IT, FMCG, Pharma, Auto, Metal, Media and Realty indices.",
+      "status": "accepted",
+      "recorded_in": "backtest_contracts/century_india_sectors_default_risk.json",
+      "decided_by": "user"
+    },
+    {
+      "id": "century_india#price_data",
+      "text": "Use NSE price indices, which leave out dividends.",
+      "status": "accepted",
+      "recorded_in": "backtest_contracts/century_india_sectors_default_risk.json",
+      "decided_by": "user"
+    },
+    {
+      "id": "century_india#rates",
+      "text": "Idle cash earns India's 3-month interbank rate; borrowed money pays that rate plus 3 points a year.",
+      "status": "accepted",
+      "recorded_in": "backtest_contracts/century_india_sectors_default_risk.json",
+      "decided_by": "user"
+    }
+  ],
+  "not_used": [
+    {
+      "rule_id": "entry_1",
+      "reason": "Textbook ATR Keltner band; the paper trades the adapted version (entry_3)."
+    },
+    {
+      "rule_id": "entry_2",
+      "reason": "Textbook ATR Keltner band; the paper trades the adapted version (entry_4)."
+    },
+    {
+      "rule_id": "size_8",
+      "reason": "Describes a comparison portfolio, not the traded strategy."
+    },
+    {
+      "rule_id": "port_6",
+      "reason": "Equal-weight comparison portfolio, not the traded strategy."
+    },
+    {
+      "rule_id": "port_7",
+      "reason": "Equal-weight timing comparison portfolio, not the traded strategy."
+    }
+  ]
+}

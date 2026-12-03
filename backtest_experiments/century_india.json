@@ -1,0 +1,26 @@
+{
+  "experiment_id": "century_india",
+  "contract_id": "century_india_sectors",
+  "datasets": {
+    "nifty_bank": "nse_sector_indices_20261203",
+    "nifty_it": "nse_sector_indices_20261203",
+    "nifty_fmcg": "nse_sector_indices_20261203",
+    "nifty_pharma": "nse_sector_indices_20261203",
+    "nifty_auto": "nse_sector_indices_20261203",
+    "nifty_metal": "nse_sector_indices_20261203",
+    "nifty_media": "nse_sector_indices_20261203",
+    "nifty_realty": "nse_sector_indices_20261203",
+    "india_3m": "fred_india_3m_20261203",
+    "india_3m_plus_3": "fred_india_3m_plus_3_20261203"
+  },
+  "start": "2012-01-01",
+  "end": "2026-10-31",
+  "starting_capital": 1000000,
+  "currency": "INR",
+  "metric_convention": "century",
+  "data_fidelity": "proxy",
+  "missing_bars": "skip",
+  "held_without_price": "hold",
+  "stop_start": "fill_bar",
+  "rate_conversion": "simple"
+}

@@ -116,6 +116,10 @@ The approved plan and roadmap is [docs/planning/BACKTEST_PHASE_PLAN.md](planning
 **M26 passed (2026-12-03):** Century reproduced (18.25% / 1.38 / 33.4% against 18.2% / 1.39 / 33%); with the user's 0.10% cost 15.04%. Century's 2% variant cannot run on industry returns (no daily lows). 
 **M25 done (2026-12-03):** Faber on ETFs 2007-04 to 2026-11: 4.79% a year, Sharpe 0.48, drawdown 10.8% at 0.10% cost, against 5.12%, 0.28, 46.6% for holding the same five. Next: M27 (time series momentum; needs futures data, the user's decision). Tests: see section 9.
 
+**Indian data (2026-12-03):** resumable NSE daily-file download and reader built; full download not run. See [docs/planning/NSE_DATA_PLAN.md](planning/NSE_DATA_PLAN.md).
+
+**India test (2026-12-03):** Century rules on 8 NSE sector indices 2012-2026: 11.46% a year, drawdown 23.7% at 0.10% cost, against Nifty 50 11.64%, 38.4% ([runs](spec/BACKTEST_RUNS.md)).
+
 **Nothing is planned or built.** The user asked for this document before planning. The last proposal, not yet accepted: write a plan for review before any code, and build first on Faber (monthly, five assets, no formulas), then Century.
 
 | Strategy | Decision or caution |
@@ -131,7 +135,7 @@ The approved base spec keeps formulas as printed. Corrections above are backtest
 ## 9. How to work on it
 
 ```bash
-python3 -m pytest -q      # 2026-12-03, screener tests updated to fail open: 1163 passed, 5 skipped
+python3 -m pytest -q      # 2026-12-03, with NSE data tests: 1182 passed, 5 skipped
 
 # Add a manually downloaded SSRN PDF
 quantforge research ingest --file <pdf> --source ssrn --source-id <id> --process

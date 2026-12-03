@@ -4,6 +4,8 @@ quantforge backtest contract check <file>   deterministic checks
 quantforge backtest contract show <file>    contract beside the rules it cites
 quantforge backtest contract decide <file>  you answer the open tie questions
 quantforge backtest data fetch|import|list|check   market data snapshots
+quantforge backtest data nse download|status|build NSE daily files, resumable
+quantforge backtest data indices <group>            index history from Upstox
 quantforge backtest run <contract> --config <file> --costs <profile>
 quantforge backtest report|compare <run_id>
 """
@@ -12,13 +14,14 @@ from __future__ import annotations
 
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import click
 import httpx
 from sqlalchemy.exc import SQLAlchemyError
 
+from quantforge.backtesting.data import nse, upstox
 from quantforge.backtesting.data.checks import Thresholds, check_against_contract, check_data
 from quantforge.backtesting.data.sources import fetch
 from quantforge.backtesting.data.store import DatasetError, DatasetInfo, list_datasets, load_dataset
@@ -272,6 +275,96 @@ def data_check_cmd(dataset_id: str, contract_file: Path | None) -> None:
             for item in items:
                 click.echo(f"  - {item}")
     if report.errors:
+        sys.exit(1)
+
+
+@data_group.command("indices")
+@click.argument("group")
+@click.option("--to", "end", type=click.DateTime(["%Y-%m-%d"]), help="Defaults to yesterday.")
+def data_indices_cmd(group: str, end: datetime | None) -> None:
+    """Fetch a configured group of NSE indices into close, open and low snapshots."""
+    paths, settings = load_backtest_paths(BACKTEST_CONFIG), _config()["upstox_indices"]
+    get = nse.http_getter(nse.NseSettings(**{
+        **_config()["nse_bhavcopy"],
+        "timeout_seconds": settings["timeout_seconds"], "max_bytes": settings["max_bytes"]}))
+    try:
+        manifests, problems = upstox.fetch_indices(
+            group, settings, paths.data_dir,
+            end.date() if end else date.today() - timedelta(days=1), get, progress=click.echo)
+    except DatasetError as e:
+        raise click.ClickException(str(e)) from e
+    for m in manifests:
+        click.echo(f"{m.dataset_id}: {len(m.columns)} series, {m.rows} rows, {m.start} to {m.end}")
+    for name, counts in problems.items():
+        click.echo(f"  {name}: " + ", ".join(f"{k} {v}" for k, v in counts.items() if v))
+    report = paths.data_dir / "upstox" / f"{manifests[0].dataset_id}_quality.json"
+    report.write_text(json.dumps(problems, indent=1), encoding="utf-8")
+    click.echo(f"counts saved to {report}")
+
+
+@data_group.group("nse")
+def nse_group() -> None:
+    """NSE daily files: every stock traded each day, prices as traded."""
+
+
+def _nse_settings() -> nse.NseSettings:
+    return nse.NseSettings(**_config()["nse_bhavcopy"])
+
+
+@nse_group.command("download")
+@click.option("--from", "start", required=True, type=click.DateTime(["%Y-%m-%d"]))
+@click.option("--to", "end", type=click.DateTime(["%Y-%m-%d"]), help="Defaults to yesterday.")
+def nse_download_cmd(start: datetime, end: datetime | None) -> None:
+    """Download daily files. Safe to stop (Ctrl-C) and run again: it carries on."""
+    data_dir = load_backtest_paths(BACKTEST_CONFIG).data_dir
+    settings, today = _nse_settings(), date.today()
+    try:
+        report = nse.download(
+            data_dir, start.date(), end.date() if end else today - timedelta(days=1),
+            settings, nse.http_getter(settings), today, progress=click.echo)
+    except DatasetError as e:
+        raise click.ClickException(str(e)) from e
+    click.echo(f"\nsaved {report.downloaded}, already had {report.already_had}, "
+               f"no file {report.absent}, failed {len(report.failed)}; reached {report.last_date}")
+    if report.stopped:
+        click.echo(f"Stopped early: {report.stopped}")
+    if not report.complete:
+        click.echo("Run the same command again to carry on.")
+        sys.exit(1)
+
+
+@nse_group.command("status")
+def nse_status_cmd() -> None:
+    """What has been downloaded so far."""
+    checkpoint = nse.load_checkpoint(load_backtest_paths(BACKTEST_CONFIG).data_dir)
+    files = sorted(checkpoint["files"])
+    span = f"{files[0]} to {files[-1]}" if files else "none"
+    click.echo(f"files saved: {len(files)} ({span})")
+    click.echo(f"dates with no file: {len(checkpoint['absent'])}")
+    click.echo(f"dates to try again: {len(checkpoint['failed'])}")
+    for day, problem in sorted(checkpoint["failed"].items())[:20]:
+        click.echo(f"  {day}: {problem}")
+
+
+@nse_group.command("build")
+def nse_build_cmd() -> None:
+    """Read the saved files into yearly price and corporate-action tables."""
+    data_dir = load_backtest_paths(BACKTEST_CONFIG).data_dir
+    try:
+        summary = nse.build(data_dir, _nse_settings().max_bytes, progress=click.echo)
+    except DatasetError as e:
+        raise click.ClickException(str(e)) from e
+    if not summary:
+        raise click.ClickException("nothing downloaded yet")
+    unreadable = 0
+    for year, result in summary.items():
+        problems = ", ".join(f"{k} {v}" for k, v in result["problems"].items() if v) or "none"
+        click.echo(f"{year}: {result['days']} days, {result['rows']} rows"
+                   f"{' (unchanged)' if result.get('skipped') else ''}; problems: {problems}")
+        for day, reason in result["unreadable"].items():
+            unreadable += 1
+            click.echo(f"  unreadable {day}: {reason}")
+    if unreadable:
         sys.exit(1)
 
 

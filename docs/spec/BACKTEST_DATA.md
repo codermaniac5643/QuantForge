@@ -56,6 +56,37 @@ This suggests the paper's conventions (252-day years; no risk-free rate in the S
 
 The user chose (2026-12-03) to test Faber on ETFs instead of the paper's indexes, with daily prices from Yahoo Finance's chart service (unofficial; it may revise or withdraw data). Snapshots `faber_etf_20261203` (adjusted close), `faber_etf_open_20261203`, `faber_etf_low_20261203`. Such a run is a proxy test: it is not a reproduction of the paper's 1973-2012 results.
 
+## NSE daily files (India)
+
+Code: `data/nse.py`. Limits: `nse_bhavcopy` in `config/backtest.json`.
+
+```bash
+quantforge backtest data nse download --from 2010-01-01   # safe to stop and run again
+quantforge backtest data nse status
+quantforge backtest data nse build
+```
+
+Zips are kept under `market_data/nse/raw/`; `build` writes yearly price and corporate-action tables. Prices are **as traded**: not adjusted for splits, bonuses or demergers, and not yet usable by a backtest. Fail-safes, edge cases and next steps: [NSE data plan](../planning/NSE_DATA_PLAN.md).
+
+## NSE index history (Upstox)
+
+Code: `data/upstox.py`. Groups: `upstox_indices` in `config/backtest.json`. Each response is cached under `market_data/upstox/cache/`, so a stopped fetch carries on.
+
+```bash
+quantforge backtest data indices sector_indices       # 23 sector indices
+quantforge backtest data indices benchmark_indices    # Nifty 50, Nifty Energy
+```
+
+Snapshots of 2026-12-03: `nse_sector_indices_20261203` (and `_open_`, `_low_`), `nse_benchmark_indices_20261203`. Price indices: dividends are not included. History before an index's launch may have been calculated afterwards.
+
+| Finding | Detail |
+|---|---|
+| Repeated dates | Rows agreeing within 0.05% keep the later-stamped one; disputed dates are left missing (4 or 5 dates in 2015). Counts: `market_data/upstox/*_quality.json` |
+| No daily range | Early history often has open = low = close. Real highs and lows start between 2003 (IT) and 2024 (MidSmall Healthcare), so a touch stop cannot be tested before then. Real from: Bank 2005-06; Realty 2010-07; Auto, Media, Metal 2011-10; FMCG, Pharma, PSU Bank 2011-01; Financial Services 2012-02; Private Bank 2016-03; Consumer Durables, Healthcare 2021-08; Oil and Gas 2022-10 |
+| Short histories | Cement and REITs and Realty from 2026-05; Chemicals and Nifty500 Healthcare from 2025-11; the ex-bank and two MidSmall indices from 2024-12 |
+| False move | Nifty IT falls 91% on 2004-05-28: looks like a change of index base. Not repaired |
+| Unexplained | Nifty Metal rises 32% on 2006-11-21. Not repaired |
+
 ## Not covered yet
 
 exchange holiday calendars (needed from M29 and M30), futures, single stocks, FX, inflation.

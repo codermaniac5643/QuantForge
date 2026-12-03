@@ -67,6 +67,39 @@
                 "rate_basis": "annual",
                 "survivorship": "not_applicable"
             }
+        },
+        "fred_india_3m": {
+            "parser": "fred_annual_rate",
+            "options": {
+                "series": "INDIR3TIB01STM",
+                "column": "india_3m"
+            },
+            "info": {
+                "source": "FRED, Federal Reserve Bank of St. Louis",
+                "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=INDIR3TIB01STM",
+                "description": "India 3-month interbank rate, monthly, annual rate; dated at the start of each month.",
+                "frequency": "1mo",
+                "kind": "rate",
+                "rate_basis": "annual",
+                "survivorship": "not_applicable"
+            }
+        },
+        "fred_india_3m_plus_3": {
+            "parser": "fred_annual_rate",
+            "options": {
+                "series": "INDIR3TIB01STM",
+                "column": "india_3m_plus_3",
+                "add_percent_points": 3
+            },
+            "info": {
+                "source": "FRED, Federal Reserve Bank of St. Louis",
+                "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=INDIR3TIB01STM",
+                "description": "India 3-month interbank rate, monthly, annual rate; dated at the start of each month. Plus 3 points a year: the user's borrowing cost assumption.",
+                "frequency": "1mo",
+                "kind": "rate",
+                "rate_basis": "annual",
+                "survivorship": "not_applicable"
+            }
         }
     },
     "metric_conventions": {
@@ -95,6 +128,59 @@
                 "rate": 0.001
             },
             "source": "Chosen by the user on 2026-12-03: 0.10% of traded value for commission and slippage; a suggested level, not a published rate."
+        }
+    },
+    "nse_bhavcopy": {
+        "url_template": "https://nsearchives.nseindia.com/archives/equities/bhavcopy/pr/PR{ddmmyy}.zip",
+        "delay_seconds": 1.0,
+        "timeout_seconds": 40,
+        "attempts": 3,
+        "retry_wait_seconds": 5,
+        "max_failed_dates_in_a_row": 5,
+        "max_absent_weekdays_in_a_row": 10,
+        "recheck_absent_days": 7,
+        "max_bytes": 20000000
+    },
+    "upstox_indices": {
+        "url_template": "https://api.upstox.com/v3/historical-candle/{key}/days/1/{end}/{start}",
+        "start": "2000-01-01",
+        "years_per_request": 10,
+        "repeat_tolerance": 0.0005,
+        "delay_seconds": 0.5,
+        "timeout_seconds": 60,
+        "attempts": 3,
+        "retry_wait_seconds": 5,
+        "max_bytes": 20000000,
+        "groups": {
+            "sector_indices": {
+                "nifty_auto": "NSE_INDEX|Nifty Auto",
+                "nifty_bank": "NSE_INDEX|Nifty Bank",
+                "nifty_cement": "NSE_INDEX|Nifty Cement",
+                "nifty_chemicals": "NSE_INDEX|Nifty Chemicals",
+                "nifty_consumer_durables": "NSE_INDEX|NIFTY CONSR DURBL",
+                "nifty_financial_services": "NSE_INDEX|Nifty Fin Service",
+                "nifty_financial_services_25_50": "NSE_INDEX|Nifty FinSrv25 50",
+                "nifty_financial_services_ex_bank": "NSE_INDEX|Nifty FinSerExBnk",
+                "nifty_fmcg": "NSE_INDEX|Nifty FMCG",
+                "nifty_healthcare": "NSE_INDEX|NIFTY HEALTHCARE",
+                "nifty_it": "NSE_INDEX|Nifty IT",
+                "nifty_media": "NSE_INDEX|Nifty Media",
+                "nifty_metal": "NSE_INDEX|Nifty Metal",
+                "nifty_midsmall_financial_services": "NSE_INDEX|Nifty MS Fin Serv",
+                "nifty_midsmall_healthcare": "NSE_INDEX|Nifty MidSml Hlth",
+                "nifty_midsmall_it_telecom": "NSE_INDEX|Nifty MS IT Telcm",
+                "nifty_oil_and_gas": "NSE_INDEX|NIFTY OIL AND GAS",
+                "nifty_pharma": "NSE_INDEX|Nifty Pharma",
+                "nifty_psu_bank": "NSE_INDEX|Nifty PSU Bank",
+                "nifty_private_bank": "NSE_INDEX|Nifty Pvt Bank",
+                "nifty_realty": "NSE_INDEX|Nifty Realty",
+                "nifty_reits_realty": "NSE_INDEX|Nifty REITs Realty",
+                "nifty500_healthcare": "NSE_INDEX|Nifty500 Health"
+            },
+            "benchmark_indices": {
+                "nifty_50": "NSE_INDEX|Nifty 50",
+                "nifty_energy": "NSE_INDEX|Nifty Energy"
+            }
         }
     }
 }

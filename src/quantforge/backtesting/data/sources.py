@@ -98,13 +98,14 @@ def french_bill_rate(raw: bytes, options: dict) -> pd.DataFrame:
 
 
 def fred_annual_rate(raw: bytes, options: dict) -> pd.DataFrame:
-    """A FRED CSV of an annual rate in percent."""
+    """A FRED CSV of an annual rate in percent, optionally with a fixed spread added."""
     table = pd.read_csv(io.BytesIO(raw), na_values=["."])
     series = options["series"]
     if list(table.columns) != ["observation_date", series]:
         raise DatasetError(f"unexpected columns {list(table.columns)}")
     index = pd.DatetimeIndex(pd.to_datetime(table["observation_date"], format="%Y-%m-%d"), name="date")
-    values = pd.to_numeric(table[series]).to_numpy(dtype=np.float64) / 100
+    percent = pd.to_numeric(table[series]).to_numpy(dtype=np.float64)
+    values = (percent + options.get("add_percent_points", 0)) / 100
     return pd.DataFrame({options["column"]: values}, index=index)
 
 

@@ -118,3 +118,34 @@ The two benchmark rows come from a one-off script using the same engine and conv
 - Cash rate conversion `simple` against `compound`: 4.79% against 4.78%.
 - 2007-04 to 2012-12: timing 3.63% (Sharpe 0.34, drawdown 10.8%) against holding 1.97% (0.07, 46.6%). The paper's 2006-2012 figures are 6.01% against 3.94%, on other data and including 2006.
 - Since 2013: timing 5.27% (0.57, 5.7%), holding 6.44% (0.44, 20.7%), SPY 14.38% (0.89, 23.9%).
+
+## Century rules on NSE sector indices (2026-12-03)
+
+**Not a reproduction:** another market, 8 indices instead of 48, price indices without dividends, January 2012 to October 2026. Contracts `century_india_sectors` and `century_india_sectors_default_risk`; experiments `century_india`, `century_india_compound`, `century_india_default_risk`. Indices: Bank, IT, FMCG, Pharma, Auto, Metal, Media, Realty. Cash earns India's 3-month interbank rate and borrowing pays 3 points more (user's choice). Costs 0.10% per trade (`per_trade_0_10pct`).
+
+| | Yearly return | Volatility | Sharpe (as the paper: no cash rate) | Worst drawdown |
+|---|---|---|---|---|
+| Same-day fill, no costs | 14.04% | 12.90% | 1.08 | 21.7% |
+| Same-day fill, 0.10% | 11.46% | 12.94% | 0.90 | 23.7% |
+| Next-day fill, no costs | 13.12% | 13.22% | 1.00 | 22.9% |
+| Next-day fill, 0.10% | 10.55% | 13.23% | 0.83 | 24.9% |
+| With default stop, same-day, 0.10% | 11.46% | 12.94% | 0.90 | 23.7% |
+| With default stop, next-day, 0.10% | 10.50% | 13.24% | 0.82 | 24.9% |
+| Nifty 50 price index, held, no costs | 11.64% | 15.99% | 0.77 | 38.4% |
+| The 8 indices equally weighted, rebalanced daily, no costs | 12.61% | 16.77% | 0.79 | 46.0% |
+| Cash at the interbank rate | 6.69% | | | |
+
+| Period (same-day, 0.10%) | Strategy | Nifty 50 |
+|---|---|---|
+| 2012-2019 | 10.3%, drawdown 23.6% | 13.1%, drawdown 22.5% |
+| 2020-2026 | 12.8%, drawdown 22.8% | 9.9%, drawdown 38.4% |
+
+- 380 closed positions, 39% winners; average winner +15.0%, average loser -3.4%.
+- Invested 91% on average, up to 200%; above 100% on 46% of days. Largest single position 64% of capital. Traded 23 times capital a year.
+- The default stop did not fire with same-day fills and fired once with next-day fills.
+- Compound instead of simple rate conversion: 11.49% against 11.46%.
+- 2025 (-3.4%) and 2026 to October (-7.6%) lost money.
+- Return above cash divided by volatility (computed outside the report, from yearly returns): strategy about 0.37 (0.29 next-day), Nifty 50 about 0.31.
+- Benchmark rows were computed with a one-off script using the engine's metric function.
+- The indices cannot be bought; fills, tracking error and the cost of the tradable product are not modelled. The sectors were chosen in 2026 with the history known.
+
