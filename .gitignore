@@ -28,9 +28,15 @@ logs/
 # OS
 .DS_Store
 
+# Papers and extraction output (local only: copyrighted PDFs and paper text)
+/*.pdf
+scratch/iterations/
+scratch/temp.md
+
+# Local editor/agent settings
+.claude/
+
 # Artifacts
-STRATEGY_SCHEMA.md
-ROADMAP_STRATEGY_ENGINEERING.md
 STRATEGY_PROGRESS.md
 DATA_MODEL.md
 

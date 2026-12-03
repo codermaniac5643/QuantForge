@@ -418,3 +418,73 @@ class TestGetVariantSpec:
         svc = VariantService(var_session, tmp_path)
         with pytest.raises(VariantError, match="not found"):
             svc.get_variant_spec(uuid.uuid4())
+
+
+class TestDefaultRiskVariant:
+    """Default risk per trade: a variant rule, only when the paper has no risk management."""
+
+    def test_variant_is_created_with_the_default_rule_when_risk_is_absent(self, var_session, tmp_path):
+        from quantforge.strategy.defaults import DEFAULT_RISK_VARIANT_NAME, default_risk_rule
+
+        paper = _make_paper(var_session)
+        spec = _make_spec(paper.id)           # risk_management has no rules
+        _persist_base_record(var_session, paper.id, spec, tmp_path)
+        svc = VariantService(var_session, tmp_path)
+
+        rule = default_risk_rule(svc.get_spec(spec.strategy_id), 2.0)
+        assert rule is not None
+        result = svc.create_variant(
+            base_strategy_id=spec.strategy_id, variant_name=DEFAULT_RISK_VARIANT_NAME,
+            description="d", rationale="r", added_rules=[rule])
+        variant = svc.get_variant_spec(result.strategy_id)
+        assert [r.provenance for r in variant.added_rules] == [ProvenanceLabel.QUANTFORGE_ADDED]
+        assert variant.added_rules[0].rule_id == "default_risk_1"
+
+    def test_no_default_when_the_paper_has_risk_rules(self, var_session, tmp_path):
+        from quantforge.strategy.defaults import default_risk_rule
+
+        paper = _make_paper(var_session)
+        spec = _make_spec(paper.id)
+        spec.pillars.risk_management = PillarData(present=True, rules=[_make_rule("R9")])
+        _persist_base_record(var_session, paper.id, spec, tmp_path)
+        svc = VariantService(var_session, tmp_path)
+        assert default_risk_rule(svc.get_spec(spec.strategy_id), 2.0) is None
+
+    def test_default_cannot_be_created_from_an_unapproved_base(self, var_session, tmp_path):
+        from quantforge.strategy.defaults import default_risk_rule
+
+        paper = _make_paper(var_session)
+        spec = _make_spec(paper.id)
+        _persist_base_record(var_session, paper.id, spec, tmp_path, status=StrategyStatus.UNDER_REVIEW)
+        svc = VariantService(var_session, tmp_path)
+        rule = default_risk_rule(svc.get_spec(spec.strategy_id), 2.0)
+        with pytest.raises(VariantError, match="APPROVED"):
+            svc.create_variant(spec.strategy_id, "default_risk", "d", "r", [rule])
+
+    def test_default_risk_variant_is_refused_when_the_paper_has_risk_rules(self, var_session, tmp_path):
+        from quantforge.strategy.defaults import DEFAULT_RISK_VARIANT_NAME
+
+        paper = _make_paper(var_session)
+        spec = _make_spec(paper.id)
+        spec.pillars.risk_management = PillarData(present=True, rules=[_make_rule("R9")])
+        _persist_base_record(var_session, paper.id, spec, tmp_path)
+        svc = VariantService(var_session, tmp_path)
+        with pytest.raises(VariantError, match="already has risk_management"):
+            svc.create_variant(spec.strategy_id, DEFAULT_RISK_VARIANT_NAME, "d", "r", [_make_qf_rule()])
+
+    def test_retire_default_risk_variants_withdraws_only_that_variant(self, var_session, tmp_path):
+        from quantforge.strategy.defaults import DEFAULT_RISK_VARIANT_NAME, default_risk_rule
+
+        paper = _make_paper(var_session)
+        spec = _make_spec(paper.id)
+        _persist_base_record(var_session, paper.id, spec, tmp_path)
+        svc = VariantService(var_session, tmp_path)
+        rule = default_risk_rule(svc.get_spec(spec.strategy_id), 2.0)
+        default = svc.create_variant(spec.strategy_id, DEFAULT_RISK_VARIANT_NAME, "d", "r", [rule])
+        other = svc.create_variant(spec.strategy_id, "with_exit", "d", "r", [_make_qf_rule()])
+
+        assert svc.retire_default_risk_variants(paper.id) == 1
+        repo = StrategyRepository(var_session)
+        assert repo.get_by_id(default.strategy_id).status == StrategyStatus.REJECTED.value
+        assert repo.get_by_id(other.strategy_id).status == StrategyStatus.DRAFT.value
+        assert svc.retire_default_risk_variants(paper.id) == 0

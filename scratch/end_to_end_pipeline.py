@@ -91,7 +91,7 @@ async def run_pipeline() -> None:
     )
     ok(f"Searching arXiv for topic={topic.name!r} term={term!r}")
 
-    async with ArxivConnector(request_delay=0) as connector:
+    async with ArxivConnector(request_delay=pipeline_cfg.discovery.request_delay_seconds) as connector:
         discovery = await connector.search(query)
 
     if not discovery.success:

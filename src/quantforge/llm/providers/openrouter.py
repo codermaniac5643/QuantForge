@@ -54,6 +54,8 @@ class OpenRouterProvider(LLMProvider):
             await self._client.aclose()
 
     async def complete(self, request: LLMRequest) -> LLMResponse:
+        if request.images:
+            raise LLMProviderError("openrouter provider does not support image input")
         messages = []
         if request.system_prompt:
             messages.append({"role": "system", "content": request.system_prompt})

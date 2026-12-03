@@ -207,6 +207,15 @@ class VariantService:
         # Load base spec JSON (read-only — we do not modify it)
         base_spec = _load_spec(base_record.file_path)
 
+        # The default-risk variant is a safety backstop for papers with no risk
+        # management at all. A paper that has any must never get it.
+        from quantforge.strategy.defaults import DEFAULT_RISK_VARIANT_NAME, risk_management_absent
+        if variant_name == DEFAULT_RISK_VARIANT_NAME and not risk_management_absent(base_spec):
+            raise VariantError(
+                "The base spec already has risk_management rules; the default "
+                "risk variant applies only when the paper has none."
+            )
+
         # Determine version for this variant name
         version = self._repo.next_version(
             paper_id=base_record.paper_id,
@@ -267,6 +276,29 @@ class VariantService:
     # Reads
     # ------------------------------------------------------------------
 
+    def retire_default_risk_variants(self, paper_id: UUID) -> int:
+        """
+        Withdraw every live default-risk variant of a paper (used when the paper
+        turns out to have its own risk management). Approved ones become
+        SUPERSEDED, others REJECTED. Returns how many were retired.
+        """
+        from quantforge.strategy.defaults import DEFAULT_RISK_VARIANT_NAME
+
+        retired = 0
+        for record in self._repo.get_by_paper_id(paper_id):
+            if record.variant != DEFAULT_RISK_VARIANT_NAME:
+                continue
+            status = StrategyStatus(record.status)
+            if status in (StrategyStatus.REJECTED, StrategyStatus.SUPERSEDED):
+                continue
+            target = (
+                StrategyStatus.SUPERSEDED if status == StrategyStatus.APPROVED
+                else StrategyStatus.REJECTED
+            )
+            self._repo.update_status(record.id, target)
+            retired += 1
+        return retired
+
     def list_variants(self, paper_id: UUID) -> list[StrategyRecord]:
         """Return all non-base strategy records for a paper."""
         from sqlalchemy import select as _select
@@ -305,6 +337,13 @@ class VariantService:
             return StrategyVariant(**data)
         except Exception as e:
             raise VariantError(f"Could not parse variant JSON: {e}") from e
+
+    def get_spec(self, strategy_id: UUID) -> StrategySpecification:
+        """Load the spec JSON of a (base) strategy record."""
+        record = self._repo.get_by_id(strategy_id)
+        if record is None:
+            raise VariantError(f"Strategy record {strategy_id} not found.")
+        return _load_spec(record.file_path)
 
     def get_base_spec(self, strategy_id: UUID) -> StrategySpecification:
         """

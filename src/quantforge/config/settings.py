@@ -21,6 +21,11 @@ class Settings(BaseSettings):
         description="OpenRouter API key for LLM access",
     )
 
+    openai_api_key: str | None = Field(
+        default=None,
+        description="OpenAI API key for direct access (optional — alternative to OpenRouter)",
+    )
+
     # --- Research Sources ---
     # Optional — arXiv and OpenAlex need no key
     # Crossref polite pool accepts an email for higher rate limits

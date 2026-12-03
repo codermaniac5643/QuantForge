@@ -48,6 +48,8 @@ from quantforge.strategy.models.spec import (
     StrategySpecification,
 )
 from quantforge.strategy.review import (
+    UnverifiedFormulasError,
+    unverified_formulas,
     ReviewService,
     ChecklistItem,
     run_checklist,
@@ -275,6 +277,38 @@ class TestRunChecklist:
         assert not result.items[4].passed
         assert "complete_strategy" in result.items[4].detail
 
+    def test_check5_counts_partial_pillars_with_rules_as_present(self):
+        from quantforge.strategy.models.spec import PillarData, RuleObject
+        rule = RuleObject(rule_id="r1", description="d", provenance="explicit", source_ref="s")
+        partial = PillarData(present="partial", rules=[rule])
+        spec = _make_good_spec()
+        pillars = spec.pillars.model_copy(update={
+            "entry_signal": partial, "exit": partial,
+            "position_sizing": partial, "risk_management": partial})
+        spec = spec.model_copy(update={
+            "pillars": pillars, "completeness_class": CompletenessClass.COMPLETE_STRATEGY})
+        assert run_checklist(spec).items[4].passed
+
+    def test_check5_does_not_count_partial_pillar_without_rules(self):
+        from quantforge.strategy.models.spec import PillarData
+        spec = _make_good_spec()
+        pillars = spec.pillars.model_copy(update={"exit": PillarData(present="partial", rules=[])})
+        spec = spec.model_copy(update={
+            "pillars": pillars, "completeness_class": CompletenessClass.COMPLETE_STRATEGY})
+        assert not run_checklist(spec).items[4].passed
+
+    def test_check5_lets_exit_double_as_risk_management(self):
+        from quantforge.strategy.models.spec import PillarData, RuleObject
+        rule = RuleObject(rule_id="r1", description="d", provenance="explicit", source_ref="s")
+        full = PillarData(present=True, rules=[rule])
+        spec = _make_good_spec()
+        pillars = spec.pillars.model_copy(update={
+            "entry_signal": full, "exit": full, "position_sizing": full,
+            "risk_management": PillarData()})
+        spec = spec.model_copy(update={
+            "pillars": pillars, "completeness_class": CompletenessClass.COMPLETE_STRATEGY})
+        assert run_checklist(spec).items[4].passed
+
     def test_check5_fails_research_only_with_rules(self):
         spec = _make_good_spec()
         spec = spec.model_copy(update={"completeness_class": CompletenessClass.RESEARCH_ONLY})
@@ -433,6 +467,51 @@ class TestReviewServiceApprove:
         service = ReviewService(review_session)
         with pytest.raises((ValueError, InvalidStatusTransitionError)):
             service.approve_spec(spec.strategy_id, reviewer_id="analyst_01")
+
+
+class TestFormulaVerification:
+    def _spec(self, paper_id, **metadata):
+        spec = _make_good_spec(paper_id=paper_id)
+        spec.pillars.entry_signal.rules[0].formula = "buy = close >= upper"
+        spec.extraction_metadata.update(metadata)
+        return spec
+
+    def test_approval_refused_until_confirmed(self, review_session, tmp_path):
+        paper = _make_paper(review_session)
+        spec = self._spec(paper.id)
+        record = _persist_spec_and_record(review_session, paper.id, spec, tmp_path)
+        service = ReviewService(review_session)
+
+        with pytest.raises(UnverifiedFormulasError, match="buy = close >= upper"):
+            service.approve_spec(spec.strategy_id, reviewer_id="analyst_01")
+        assert service.get_review_summary(spec.strategy_id).record.status == "under_review"
+
+        approved = service.approve_spec(
+            spec.strategy_id, reviewer_id="analyst_01", formulas_checked=True)
+        assert approved.status == StrategyStatus.APPROVED.value
+        saved = service.get_review_summary(spec.strategy_id).spec
+        entry = saved.extraction_metadata["formulas_confirmed"][0]
+        assert entry["by"] == "analyst_01" and entry["at"]
+        assert unverified_formulas(saved) == []
+
+    def test_layout_checked_formula_needs_no_confirmation(self):
+        rule_id = _make_good_spec(uuid.uuid4()).pillars.entry_signal.rules[0].rule_id
+        spec = self._spec(uuid.uuid4(), formulas_checked_by_layout=[rule_id])
+        assert unverified_formulas(spec) == []
+
+    def test_changed_formula_needs_new_confirmation(self):
+        spec = self._spec(uuid.uuid4())
+        keys = [i.key for i in unverified_formulas(spec)]
+        spec.extraction_metadata["formulas_confirmed"] = [{"items": keys}]
+        assert unverified_formulas(spec) == []
+        spec.pillars.entry_signal.rules[0].formula = "buy = close > upper"
+        assert len(unverified_formulas(spec)) == 1
+
+    def test_unread_equation_pages_need_confirmation(self):
+        spec = _make_good_spec(uuid.uuid4())
+        spec.extraction_metadata.update(
+            equation_pages_without_formula=[7], formula_pages_not_read=[9])
+        assert len(unverified_formulas(spec)) == 2
 
 
 class TestReviewServiceReject:

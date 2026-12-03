@@ -81,6 +81,62 @@ def variant_create_cmd(
     click.echo(f"  then run 'quantforge strategy variant show <strategy_id>'.")
 
 
+@variant_group.command("add-default-risk")
+@click.argument("strategy_id")
+@click.option(
+    "--config-file", type=click.Path(path_type=Path), default=Path("config/strategy.json"),
+    show_default=True, help="strategy.json holding defaults.risk_per_trade_pct.",
+)
+@library_root_option
+def variant_add_default_risk_cmd(strategy_id: str, config_file: Path, library_root: Path) -> None:
+    """
+    Create the 'default_risk' variant for STRATEGY_ID (must be APPROVED).
+
+    Adds one quantforge_added rule: risk a fixed share of TOTAL capital per
+    trade (config: defaults.risk_per_trade_pct), whatever the position size.
+    Applied ONLY when the base spec's risk_management pillar has no rules;
+    otherwise nothing is created.
+    """
+    from quantforge.strategy.defaults import (
+        DEFAULT_RISK_VARIANT_NAME, default_risk_rule, load_default_risk_pct,
+    )
+    try:
+        sid = UUID(strategy_id)
+    except ValueError:
+        click.echo(f"Error: invalid UUID {strategy_id!r}", err=True)
+        sys.exit(1)
+
+    with get_session() as session:
+        service = VariantService(session=session, storage_root=library_root)
+        try:
+            risk_pct = load_default_risk_pct(config_file)
+            base = service.get_spec(sid)
+            rule = default_risk_rule(base, risk_pct)
+            if rule is None:
+                retired = service.retire_default_risk_variants(
+                    service._repo.get_by_id(sid).paper_id)
+                session.commit()   # type: ignore[attr-defined]
+                click.echo("The base spec already has risk_management rules; no default added.")
+                if retired:
+                    click.echo(f"Retired {retired} existing default_risk variant(s).")
+                return
+            result = service.create_variant(
+                base_strategy_id=sid,
+                variant_name=DEFAULT_RISK_VARIANT_NAME,
+                description=f"Adds a default risk of {risk_pct:g}% of total capital per trade.",
+                rationale="The paper specifies no risk management; this default is QuantForge's, not the paper's.",
+                added_rules=[rule],
+            )
+            session.commit()   # type: ignore[attr-defined]
+        except (VariantError, ValueError) as e:
+            click.echo(f"Error: {e}", err=True)
+            sys.exit(1)
+
+    click.echo(f"✅  Variant {DEFAULT_RISK_VARIANT_NAME!r} created ({risk_pct:g}% of total capital per trade).")
+    click.echo(f"    Strategy ID : {result.strategy_id}")
+    click.echo(f"    File        : {result.file_path}")
+
+
 @variant_group.command("list")
 @click.argument("paper_id")
 @json_output_option

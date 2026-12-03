@@ -1,7 +1,7 @@
 # QuantForge — Project Specification
 
 **Document:** `PROJECT_SPEC.md`  
-**Status:** Active — Strategy Engineering phase  
+**Status:** Complete — Strategy Engineering phase (November 2026)  
 **Project name:** QuantForge  
 **Tagline:** Quantitative Research & Strategy Engineering Platform
 
@@ -505,7 +505,7 @@ A future dashboard may provide:
 
 ## 6. Research Phase — Scope and Completion Criteria ✓ COMPLETE
 
-The research pipeline phase is complete as of November 2026. All exit criteria were met and verified. See `PHASE_GATE.md` for the full sign-off record.
+The research pipeline phase is complete as of November 2026. All exit criteria were met and verified. See `docs/planning/PHASE_GATE.md` for the full sign-off record.
 
 ### 6.1 Initial Research Phase Deliverables
 
@@ -547,9 +547,9 @@ The research phase should be considered complete when:
 
 QuantForge is developed incrementally. Phases are specified when the prior phase is complete and requirements are clarified.
 
-### Phase 2 — Strategy Engineering (Current)
+### Phase 2 — Strategy Engineering ✓ COMPLETE
 
-Specified and in progress. See `ROADMAP_STRATEGY_ENGINEERING.md` and `STRATEGY_SCHEMA.md`.
+Specified and complete. See `docs/planning/ROADMAP_STRATEGY_ENGINEERING.md` and `docs/spec/STRATEGY_SCHEMA.md`.
 
 Scope: Extract structured Strategy Specifications from Research Document Packages using a three-call LLM extraction pipeline. Produce provenance-tracked, human-reviewed specs ready for backtesting.
 
@@ -572,15 +572,15 @@ Each phase will be added to this document and given its own roadmap when its req
 
 ## 8. Project Documentation and Change Discipline
 
-`PROJECT_SPEC.md` is the primary statement of QuantForge's intent, scope, principles, and phase-level requirements.
+`docs/spec/PROJECT_SPEC.md` is the primary statement of QuantForge's intent, scope, principles, and phase-level requirements.
 
 As the project grows, supporting documents may be introduced, such as:
 
 - `ROADMAP.md` — milestones, phase order, and progress.
 - `ARCHITECTURE.md` — components, boundaries, and data flow.
-- `DATA_MODEL.md` — database entities and relationships.
+- `docs/spec/DATA_MODEL.md` — database entities and relationships.
 - `RESEARCH_SCHEMA.md` — research and paper metadata schemas.
-- `STRATEGY_SCHEMA.md` — structured strategy methodology schema.
+- `docs/spec/STRATEGY_SCHEMA.md` — structured strategy methodology schema.
 - `AGENTS.md` — coding-agent instructions and project conventions.
 - `DECISIONS.md` — important architectural decisions and rationale.
 
@@ -591,7 +591,14 @@ These supporting documents should complement—not contradict—this specificati
 ## 9. Current Project Status
 
 - **Project:** QuantForge
-- **Current phase:** Strategy Engineering (Phase 2)
+- **Current phase:** Strategy Engineering (Phase 2) — **COMPLETE**
 - **Research phase:** Complete — 511 tests passing, all exit criteria met (November 2026)
-- **Strategy Engineering:** Roadmap and schema defined, Milestone 12 starting
-- **Next implementation focus:** Strategy data models, database migration, and the three-call LLM extraction pipeline.
+- **Strategy Engineering (M12–M18 + Phase Gate):** Complete — 792 tests passing, all 6 gate criteria met (November 2026)
+  - 5 papers approved: `2412.14361`, `2105.13727`, `2101.01006`, `1403.4069`, `2112.08534`
+  - 91,620 input tokens, 5,898 output tokens, \$0.0173 total (well within \$10 budget)
+  - Variant `with_stop_loss` created from paper `2412.14361` — demonstrates `quantforge_added` rule separation
+  - Per-call model config in `llm.json` under `strategy_extraction.provider.models`
+  - `BudgetManager.from_config()` classmethod; `load_strategy_llm_config()` in config loader
+  - Prompt hardening: `market_eligibility` / `entry_signal` boundary; `suitable_for_backtest` gating; keyword boost
+  - Known limitations documented in `docs/strategy_phase_review.md`
+- **Next phase:** Backtesting (Phase 3) — not yet specified. Requires new ROADMAP.

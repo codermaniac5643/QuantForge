@@ -10,6 +10,8 @@ class LLMRequest:
     system_prompt: str | None = None
     max_tokens: int = 1000
     temperature: float = 0.1
+    images: list[bytes] | None = None   # PNG pages for vision-capable models
+    model: str | None = None            # overrides the provider's model for this call
 
 
 @dataclass

@@ -16,9 +16,12 @@ from dataclasses import dataclass, field
 from quantforge.llm.budget import BudgetManager, BudgetExhaustedError
 from quantforge.llm.provider import LLMRequest, LLMProviderError
 from quantforge.llm.prompts.strategy.extraction import (
+    MODIFICATIONS_SYSTEM_PROMPT,
     SYSTEM_PROMPT,
     build_extraction_prompt,
+    build_modifications_prompt,
 )
+from quantforge.llm.prompts.strategy.routing import MODIFICATIONS_KEY
 from quantforge.strategy.extraction.chunker import Section
 
 logger = logging.getLogger(__name__)
@@ -57,6 +60,7 @@ class ExtractionGroupResult:
     success: bool = True
     error: str | None = None
     skipped_budget: bool = False
+    reported_results: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -64,12 +68,15 @@ class ExtractionResult:
     """Combined result across all pillar groups."""
     group_results: list[ExtractionGroupResult] = field(default_factory=list)
     all_pillars: dict = field(default_factory=dict)   # pillar_name -> pillar data
+    reported_results: list[dict] = field(default_factory=list)
     completed_groups: list[str] = field(default_factory=list)
     skipped_groups: list[str] = field(default_factory=list)
     failed_groups: list[str] = field(default_factory=list)
     total_input_tokens: int = 0
     total_output_tokens: int = 0
     budget_exhausted_mid_paper: bool = False
+    modifications: list[dict] = field(default_factory=list)  # raw modification dicts
+    modifications_error: str | None = None   # set when the modifications call failed
 
 
 def _get_sections_for_group(
@@ -102,17 +109,26 @@ def _parse_extraction_response(content: str) -> dict:
             line for line in lines
             if not line.startswith("```")
         ).strip()
-    return json.loads(text)
+    # strict=False: the model sometimes puts raw tabs/newlines inside strings
+    # (flattened formulas); strict parsing would discard the whole group.
+    return json.loads(text, strict=False)
 
 
-def _empty_pillar(pillar: str) -> dict:
-    """Return an empty pillar structure for pillars with no sections."""
-    return {
-        "present": False,
-        "source_note": None,
-        "rules": [],
-        "missing_note": f"No relevant sections identified by router for {pillar}.",
-    }
+def _empty_pillar(pillar: str, failure: str | None = None) -> dict:
+    """
+    Return an empty pillar structure.
+
+    With no failure the router found no sections for the pillar. With a failure
+    the extraction call itself failed, which says nothing about the paper, and
+    the note must not read like a finding.
+    """
+    note = (
+        f"Extraction call FAILED for this pillar's group ({failure}); "
+        "this is not a finding about the paper."
+        if failure
+        else f"No relevant sections identified by router for {pillar}."
+    )
+    return {"present": False, "source_note": None, "rules": [], "missing_note": note}
 
 
 async def extract_pillar_group(
@@ -123,6 +139,7 @@ async def extract_pillar_group(
     budget_manager: BudgetManager,
     max_tokens: int = 6000,
     paper_id: str | None = None,
+    retry_hint: str | None = None,
 ) -> ExtractionGroupResult:
     """
     Extract rules for one pillar group.
@@ -161,6 +178,7 @@ async def extract_pillar_group(
         group_name=group_name,
         pillars_in_group=group_pillars,
         section_contents=section_contents,
+        retry_hint=retry_hint,
     )
 
     request = LLMRequest(
@@ -193,6 +211,9 @@ async def extract_pillar_group(
                     parsed[pillar] = _empty_pillar(pillar)
 
             result.extracted = {p: parsed[p] for p in group_pillars}
+            reported = parsed.get("reported_results")
+            if "backtesting" in group_pillars and isinstance(reported, list):
+                result.reported_results = reported
             result.success = True
 
             logger.info(
@@ -212,7 +233,7 @@ async def extract_pillar_group(
             logger.error("Group %r: malformed JSON after retry", group_name)
             result.success = False
             result.error = f"Malformed JSON after retry: {e}"
-            result.extracted = {p: _empty_pillar(p) for p in group_pillars}
+            result.extracted = {p: _empty_pillar(p, failure=result.error) for p in group_pillars}
             return result
 
         except BudgetExhaustedError as e:
@@ -223,24 +244,105 @@ async def extract_pillar_group(
             result.success = False
             result.skipped_budget = True
             result.error = str(e)
-            result.extracted = {p: _empty_pillar(p) for p in group_pillars}
+            result.extracted = {p: _empty_pillar(p, failure=result.error) for p in group_pillars}
             raise   # re-raise so pipeline can stop remaining groups
 
         except LLMProviderError as e:
             logger.error("Group %r: LLM provider error: %s", group_name, e)
             result.success = False
             result.error = str(e)
-            result.extracted = {p: _empty_pillar(p) for p in group_pillars}
+            result.extracted = {p: _empty_pillar(p, failure=result.error) for p in group_pillars}
             return result
 
         except Exception as e:
             logger.error("Group %r: unexpected error: %s", group_name, e)
             result.success = False
             result.error = str(e)
-            result.extracted = {p: _empty_pillar(p) for p in group_pillars}
+            result.extracted = {p: _empty_pillar(p, failure=result.error) for p in group_pillars}
             return result
 
     return result
+
+
+def _base_rule_lines(all_pillars: dict) -> list[str]:
+    """One line per extracted trading rule, for the modifications prompt."""
+    return [
+        f"{pillar}: {rule.get('description')}"
+        for pillar, data in all_pillars.items()
+        if pillar != "backtesting" and isinstance(data, dict)
+        for rule in data.get("rules", []) or []
+        if isinstance(rule, dict) and rule.get("description")
+    ]
+
+
+async def extract_modifications(
+    routing_map: dict[str, list[int]],
+    sections_by_index: dict[int, Section],
+    budget_manager: BudgetManager,
+    max_tokens: int = 6000,
+    paper_id: str | None = None,
+    base_rules: list[str] | None = None,
+    reported_results: list[dict] | None = None,
+) -> tuple[list[dict], int, int, str | None]:
+    """
+    Extract paper-stated modifications from the sections routed to "modifications".
+
+    Part of Call 2 (grouped extraction). Returns
+    (modifications, input_tokens, output_tokens, error). A paper with no routed
+    sections returns ([], 0, 0, None). Raises BudgetExhaustedError so the
+    caller can stop; other failures are returned in `error`, never swallowed.
+
+    base_rules: base-strategy rules already extracted, so that a restatement
+    of one is not reported as a modification. reported_results: if given,
+    measured results found in these sections are appended to it; the base
+    pillar groups never see sections that only describe modifications.
+    """
+    indices = [i for i in routing_map.get(MODIFICATIONS_KEY, []) if i in sections_by_index]
+    if not indices:
+        return [], 0, 0, None
+
+    section_contents = [
+        (i, sections_by_index[i].heading, sections_by_index[i].content,
+         sections_by_index[i].formula_quality)
+        for i in sorted(set(indices))
+    ]
+    request = LLMRequest(
+        system_prompt=MODIFICATIONS_SYSTEM_PROMPT,
+        prompt=build_modifications_prompt(section_contents, base_rules or []),
+        max_tokens=max_tokens,
+        temperature=0.1,
+    )
+
+    error: str | None = None
+    for attempt in range(1, 3):
+        try:
+            response = await budget_manager.call(
+                request=request,
+                task="strategy_extraction_modifications",
+                paper_id=paper_id,
+            )
+            parsed = _parse_extraction_response(response.content)
+            mods = parsed.get("modifications", [])
+            if not isinstance(mods, list):
+                raise ValueError("'modifications' must be a list")
+            found = parsed.get("reported_results")
+            if reported_results is not None and isinstance(found, list):
+                reported_results.extend(found)
+            logger.info(
+                "Modifications: extracted %d, %d input / %d output tokens",
+                len(mods), response.input_tokens, response.output_tokens,
+            )
+            return mods, response.input_tokens, response.output_tokens, None
+        except json.JSONDecodeError as e:
+            error = f"Malformed JSON: {e}"
+            logger.warning("Modifications: malformed JSON on attempt %d: %s", attempt, e)
+        except BudgetExhaustedError:
+            raise
+        except (LLMProviderError, ValueError) as e:
+            error = str(e)
+            logger.error("Modifications: extraction failed: %s", e)
+            break
+    return [], 0, 0, error
 
 
 async def extract_all_groups(
@@ -300,6 +402,7 @@ async def extract_all_groups(
             )
             result.group_results.append(group_result)
             result.all_pillars.update(group_result.extracted)
+            result.reported_results.extend(group_result.reported_results)
             result.total_input_tokens += group_result.input_tokens
             result.total_output_tokens += group_result.output_tokens
 
@@ -330,5 +433,29 @@ async def extract_all_groups(
                 result.skipped_groups,
             )
             break
+
+    if not result.budget_exhausted_mid_paper:
+        try:
+            mods, tok_in, tok_out, error = await extract_modifications(
+                routing_map=routing_map,
+                sections_by_index=sections_by_index,
+                budget_manager=budget_manager,
+                # modifications plus their result tables overran one group's budget
+                max_tokens=max_tokens_per_group * 2,
+                paper_id=paper_id,
+                base_rules=_base_rule_lines(result.all_pillars),
+                reported_results=result.reported_results,
+            )
+            result.modifications = mods
+            result.modifications_error = error
+            result.total_input_tokens += tok_in
+            result.total_output_tokens += tok_out
+            if error:
+                result.failed_groups.append(MODIFICATIONS_KEY)
+            elif routing_map.get(MODIFICATIONS_KEY):
+                result.completed_groups.append(MODIFICATIONS_KEY)
+        except BudgetExhaustedError:
+            result.budget_exhausted_mid_paper = True
+            result.skipped_groups.append(MODIFICATIONS_KEY)
 
     return result

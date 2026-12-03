@@ -75,6 +75,56 @@ class BudgetManager:
         self._calls_per_paper: dict[str, int] = {}
         self._lock = Lock()
 
+    @classmethod
+    def from_config(
+        cls,
+        config: "StrategyExtractionLLMConfig",  # type: ignore[name-defined]
+        call: str = "extraction",
+    ) -> "BudgetManager":
+        """Build a BudgetManager from a ``StrategyExtractionLLMConfig``.
+
+        ``call`` selects which per-call model to use ('routing' | 'extraction'
+        | 'validation'). The same BudgetManager instance is shared across all
+        three calls in the pipeline — the model used per-call is determined by
+        the provider passed in, so callers that need per-call models should
+        create separate provider instances and pass them directly to
+        ``__init__``.
+
+        For the typical case where all three calls share one model (the default
+        in ``llm.json``), pass the config and let ``from_config`` pick the
+        model for the given ``call`` label.
+        """
+        from quantforge.config.loader import StrategyExtractionLLMConfig  # local to avoid circular
+        from quantforge.llm.providers.openai import OpenAIProvider
+        from quantforge.llm.providers.openrouter import OpenRouterProvider  # type: ignore[import]
+
+        provider_cfg = config.provider
+        model = provider_cfg.model_for(call)
+
+        if provider_cfg.name == "openai":
+            provider: LLMProvider = OpenAIProvider(
+                model=model,
+                max_retries=config.limits.max_retries,
+            )
+        elif provider_cfg.name == "openrouter":
+            provider = OpenRouterProvider(  # type: ignore[assignment]
+                model=model,
+                max_retries=config.limits.max_retries,
+            )
+        else:
+            raise ValueError(
+                f"Unknown provider name {provider_cfg.name!r} in strategy_extraction config. "
+                "Supported: 'openai', 'openrouter'."
+            )
+
+        return cls(
+            provider=provider,
+            max_spend_usd=config.budget.max_spend_usd,
+            warn_at_usd=config.budget.warn_at_usd,
+            enabled=True,
+            max_calls_per_paper=config.limits.max_calls_per_paper,
+        )
+
     @property
     def total_spend_usd(self) -> float:
         return self._total_spend_usd

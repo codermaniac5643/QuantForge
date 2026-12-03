@@ -142,8 +142,8 @@ def test_ingest_with_process_flag(tmp_path):
     mock_proc_result = MagicMock()
     mock_proc_result.success = True
     mock_proc_result.section_count = 8
-    mock_proc_result.page_count = 24
-    mock_proc_result.char_count = 45000
+    mock_proc_result.extraction.page_count = 24
+    mock_proc_result.extraction.char_count = 45000
 
     mock_processor = MagicMock()
     mock_processor.process.return_value = mock_proc_result
@@ -175,8 +175,8 @@ def test_ingest_with_process_flag_json(tmp_path):
     mock_proc_result = MagicMock()
     mock_proc_result.success = True
     mock_proc_result.section_count = 8
-    mock_proc_result.page_count = 24
-    mock_proc_result.char_count = 45000
+    mock_proc_result.extraction.page_count = 24
+    mock_proc_result.extraction.char_count = 45000
 
     mock_processor = MagicMock()
     mock_processor.process.return_value = mock_proc_result

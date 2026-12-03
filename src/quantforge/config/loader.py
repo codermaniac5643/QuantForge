@@ -103,6 +103,53 @@ class LLMConfig(BaseModel):
     limits: LLMLimitsConfig = Field(default_factory=LLMLimitsConfig)
     budget: LLMBudgetConfig
     tasks: LLMTasksConfig = Field(default_factory=LLMTasksConfig)
+    strategy_extraction: "StrategyExtractionLLMConfig | None" = None
+
+
+# --- Strategy Extraction LLM Config ---
+# Separate from the research-phase provider so each phase can use a different
+# model family and budget without touching the research settings.
+
+
+class StrategyExtractionProviderConfig(BaseModel):
+    """Provider settings for the strategy extraction pipeline.
+
+    ``models`` maps each of the three pipeline calls to a specific model so
+    routing (cheap, structured output), extraction (longer context), and
+    validation (reasoning) can each be tuned independently.
+    """
+
+    name: str  # e.g. "openai", "openrouter"
+    base_url: str  # e.g. "https://api.openai.com/v1"
+    models: dict[str, str] = Field(
+        default_factory=lambda: {
+            "routing": "gpt-4o-mini",
+            "extraction": "gpt-4o-mini",
+            "validation": "gpt-4o-mini",
+        }
+    )
+
+    def model_for(self, call: str) -> str:
+        """Return the model name for *call* ('routing'|'extraction'|'validation').
+
+        Falls back to the first value in the map, then to 'gpt-4o-mini'.
+        """
+        return self.models.get(call) or next(iter(self.models.values()), "gpt-4o-mini")
+
+
+class StrategyExtractionLimitsConfig(BaseModel):
+    max_calls_per_paper: int = 20
+    max_retries: int = 2
+
+
+class StrategyExtractionLLMConfig(BaseModel):
+    """Full LLM config for the strategy extraction phase."""
+
+    provider: StrategyExtractionProviderConfig
+    budget: LLMBudgetConfig
+    limits: StrategyExtractionLimitsConfig = Field(
+        default_factory=StrategyExtractionLimitsConfig
+    )
 
 
 # --- Loader ---
@@ -127,3 +174,19 @@ def load_pipeline_config(config_dir: Path) -> ResearchPipelineConfig:
 def load_llm_config(config_dir: Path) -> LLMConfig:
     data = _load_json(config_dir / "llm.json")
     return LLMConfig(**data)
+
+
+def load_strategy_llm_config(config_dir: Path) -> StrategyExtractionLLMConfig:
+    """Load the ``strategy_extraction`` block from ``llm.json``.
+
+    Raises ``ValueError`` if the block is absent, so callers fail fast with a
+    clear message rather than silently using the wrong provider.
+    """
+    data = _load_json(config_dir / "llm.json")
+    block = data.get("strategy_extraction")
+    if not block:
+        raise ValueError(
+            "llm.json is missing a 'strategy_extraction' block. "
+            "Add provider, budget, and limits settings for the strategy phase."
+        )
+    return StrategyExtractionLLMConfig(**block)

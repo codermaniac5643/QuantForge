@@ -143,14 +143,14 @@ def ingest_cmd(
                     "file_path": str(result.file_path),
                     "processing_success": True,
                     "sections": proc_result.section_count,
-                    "pages": proc_result.page_count,
-                    "chars": proc_result.char_count,
+                    "pages": proc_result.extraction.page_count if proc_result.extraction else None,
+                    "chars": proc_result.extraction.char_count if proc_result.extraction else None,
                 })
             else:
                 click.echo(f"\n✓  Ingested and processed: {title[:60]}")
                 click.echo(f"   Paper ID:  {result.paper_id}")
                 click.echo(f"   File:      {result.file_path}")
-                click.echo(f"   Pages:     {proc_result.page_count}")
+                click.echo(f"   Pages:     {proc_result.extraction.page_count if proc_result.extraction else 'n/a'}")
                 click.echo(f"   Sections:  {proc_result.section_count}")
                 click.echo(f"   State:     PROCESSED\n")
             return

@@ -11,7 +11,7 @@
 
 The Strategy Engineering phase reads Research Document Packages produced by the Research Phase and extracts structured, machine-readable Strategy Specifications from them.
 
-The output of this phase is not executable code and not a backtest configuration. It is a provenance-tracked, human-reviewed record of what each paper says about how to trade — using the schema defined in `STRATEGY_SCHEMA.md`.
+The output of this phase is not executable code and not a backtest configuration. It is a provenance-tracked, human-reviewed record of what each paper says about how to trade — using the schema defined in `docs/spec/STRATEGY_SCHEMA.md`.
 
 No strategy is considered ready for backtesting until it has an approved base specification.
 
@@ -57,7 +57,7 @@ Define the data structures and persistence layer for Strategy Specifications bef
 
 ### Tasks
 
-- [x] Define the `StrategySpecification` Pydantic model matching `STRATEGY_SCHEMA.md`.
+- [x] Define the `StrategySpecification` Pydantic model matching `docs/spec/STRATEGY_SCHEMA.md`.
 - [x] Define the `RuleObject` model with required and optional fields as per the schema.
 - [x] Define the `MissingComponent` model.
 - [x] Define the `MethodologyAssessment` model.
@@ -69,7 +69,7 @@ Define the data structures and persistence layer for Strategy Specifications bef
 - [x] Add repository operations: create, get by paper_id, update status, list by status, list by paper.
 - [x] Add uniqueness constraint: one base spec per paper per version.
 - [x] Add tests for models, state transitions, and repository operations.
-- [x] Update `DATA_MODEL.md` with the new table and relationships.
+- [x] Update `docs/spec/DATA_MODEL.md` with the new table and relationships.
 
 ### New database table
 
@@ -122,7 +122,7 @@ Build the three-call LLM extraction pipeline that produces raw rule objects from
   - **Cross-pillar leakage check:** Call 3 must explicitly check for rules that belong in one pillar but were placed in another (e.g. exit rules inside the entry pillar, sizing rules inside risk management). Flag each leakage case with the pillar it should move to.
   - Token budget: configurable, default 3,000.
 - [x] Add fallback: if `sections.json` has no headings, chunk `text.txt` with a logged warning.
-- [x] Add section quality filter: before the routing call, exclude sections whose `content` length is below `min_section_chars` (configurable in `config/strategy.json`, default 200). Record excluded section indices in the extraction audit. If all sections are filtered, fall back to `text.txt` chunking and log a warning. See `STRATEGY_SCHEMA.md` Section 9.2.
+- [x] Add section quality filter: before the routing call, exclude sections whose `content` length is below `min_section_chars` (configurable in `config/strategy.json`, default 200). Record excluded section indices in the extraction audit. If all sections are filtered, fall back to `text.txt` chunking and log a warning. See `docs/spec/STRATEGY_SCHEMA.md` Section 9.2.
 - [x] Write excluded section indices to `extraction_audit.sections_filtered_too_short`.
 - [x] Add formula quality detection to section preprocessing: before routing, scan each section's content for likely formula regions (high density of brackets, operators, LaTeX remnants, or special characters). Record per section in the extraction audit as `formula_quality: clean | degraded | missing`. Pass this signal alongside section content in Call 2 so the prompt can apply appropriate provenance conservatism.
 - [x] Write per-section `formula_quality` values to `extraction_audit`.
@@ -131,9 +131,9 @@ Build the three-call LLM extraction pipeline that produces raw rule objects from
 - [x] Handle malformed JSON responses: retry once, then mark as `extraction_failed`.
 - [x] Handle mid-paper budget exhaustion: save partial spec as draft, record which pillars completed.
 - [x] Add prompt templates for all three calls under `llm/prompts/strategy/`.
-- [x] Add worked example from `STRATEGY_SCHEMA.md` Section 14 to the extraction prompts.
+- [x] Add worked example from `docs/spec/STRATEGY_SCHEMA.md` Section 14 to the extraction prompts.
 - [x] Add `strategy_extraction` section to `config/llm.json` under a `strategy_extraction` key with per-call token budgets and total per-paper budget. Do **not** put model selection in `config/strategy.json` — keep it in `config/llm.json` consistent with the research phase. `config/strategy.json` holds extraction behaviour (token budgets, section filter thresholds, fallback flags) only.
-- [x] Add `extraction_audit` block to every spec file — routing map, sections used/skipped/filtered, total token counts, extraction date. See `STRATEGY_SCHEMA.md` Section 9.1.
+- [x] Add `extraction_audit` block to every spec file — routing map, sections used/skipped/filtered, total token counts, extraction date. See `docs/spec/STRATEGY_SCHEMA.md` Section 9.1.
 - [x] Add unit tests with mocked LLM responses for all three calls.
 - [x] Add tests for fallback, section splitting, budget exhaustion, and malformed response handling.
 
@@ -207,7 +207,7 @@ Allow a human reviewer to inspect, approve, or reject a spec through the CLI. No
 
 ### Tasks
 
-- [x] Implement review service with the six-point checklist from `STRATEGY_SCHEMA.md` Section 11.
+- [x] Implement review service with the six-point checklist from `docs/spec/STRATEGY_SCHEMA.md` Section 11.
 - [x] Implement `approve_spec(strategy_id, reviewer_id)` — sets status to `approved`, records reviewer.
 - [x] Implement `reject_spec(strategy_id, reviewer_id, notes)` — sets status to `rejected`, records reason.
 - [x] Implement `list_specs_pending_review()` — returns all specs with status `under_review`.
@@ -315,33 +315,62 @@ Verify the complete strategy engineering workflow end-to-end and confirm readine
 
 ### Tasks
 
-- [ ] Test extraction on at least three real approved Research Document Packages.
-- [ ] Test section routing correctly identifies relevant sections.
-- [ ] Test extraction correctly handles a paper with absent critical pillars.
-- [ ] Test provenance checks catch violations before saving.
-- [ ] Test budget exhaustion mid-extraction leaves a valid partial draft.
-- [ ] Test fallback behavior when `sections.json` has no headings.
-- [ ] Test review workflow: approve path and reject path.
-- [ ] Test variant creation and base spec immutability.
-- [ ] Test CLI commands end-to-end.
-- [ ] Review prompt quality: do extracted specs accurately reflect the papers?
-- [ ] Review token usage: is actual per-paper cost within the configured budget?
-- [ ] Review DB constraints and data integrity.
-- [ ] Document known limitations and prompt improvement notes.
-- [ ] Update `PROJECT_SPEC.md`, this roadmap, and `STRATEGY_SCHEMA.md` based on findings.
+- [x] Test extraction on at least three real approved Research Document Packages.
+- [x] Test section routing correctly identifies relevant sections.
+- [x] Test extraction correctly handles a paper with absent critical pillars.
+- [x] Test provenance checks catch violations before saving.
+- [x] Test budget exhaustion mid-extraction leaves a valid partial draft.
+- [x] Test fallback behavior when `sections.json` has no headings.
+- [x] Test review workflow: approve path and reject path.
+- [x] Test variant creation and base spec immutability.
+- [x] Test CLI commands end-to-end.
+- [x] Review prompt quality: do extracted specs accurately reflect the papers?
+- [x] Review token usage: is actual per-paper cost within the configured budget?
+- [x] Review DB constraints and data integrity.
+- [x] Document known limitations and prompt improvement notes.
+- [x] Update `docs/spec/PROJECT_SPEC.md`, this roadmap, and `docs/spec/STRATEGY_SCHEMA.md` based on findings.
 
 ### Strategy Engineering Phase Completion Gate
 
 The phase is complete when:
 
-- [ ] At least five papers have approved base specifications.
-- [ ] All approved specs pass the six-point review checklist.
-- [ ] No `quantforge_added` rule exists in any base spec.
-- [ ] Missing components are recorded for all incomplete papers.
-- [ ] Token usage per paper is within the configured budget.
-- [ ] At least one variant exists demonstrating `quantforge_added` rule separation.
-- [ ] CLI workflows are documented and tested.
-- [ ] Known prompt limitations and next-phase requirements are documented.
+- [x] At least five papers have approved base specifications.
+- [x] All approved specs pass the six-point review checklist.
+- [x] No `quantforge_added` rule exists in any base spec.
+- [x] Missing components are recorded for all incomplete papers.
+- [x] Token usage per paper is within the configured budget.
+- [x] At least one variant exists demonstrating `quantforge_added` rule separation.
+- [x] CLI workflows are documented and tested.
+- [x] Known prompt limitations and next-phase requirements are documented.
+
+---
+
+## Post-M18 — Prompt Engineering and Test Hardening (November 2026)
+
+Work completed after M18 integration tests passed, before the Phase Completion Gate is opened.
+
+### LLM configuration
+
+- [x] Split `llm.json` provider into `strategy_extraction` block with per-call model map (`routing`, `extraction`, `validation`).
+- [x] Add `StrategyExtractionLLMConfig`, `StrategyExtractionProviderConfig`, `StrategyExtractionLimitsConfig` to `config/loader.py`.
+- [x] Add `load_strategy_llm_config(config_dir)` loader — raises `ValueError` if block is absent.
+- [x] Add `BudgetManager.from_config(cfg)` classmethod — constructs provider + budget from config without changing `__init__`.
+- [x] Fix `test_real_llm.py` fixture and CLI `_make_budget_manager` to use `from_config`.
+
+### Prompt hardening
+
+- [x] Tighten `market_eligibility` definition in extraction prompt: add explicit boundary note — per-trade entry filters (min R:R, timing restrictions) belong in `entry_signal`, not `market_eligibility`.
+- [x] Update routing prompt pillar descriptions to match the new boundary.
+- [x] Add missing leakage pattern to validation prompt: "per-trade entry filters placed in `market_eligibility`".
+- [x] Add `suitable_for_backtest` constraint to validation prompt: `true` only when both entry AND exit rules are present.
+
+### Keyword boost and snippet routing tests
+
+- [x] Add 10 new tests to `tests/strategy/extraction/test_router.py` covering:
+  - `keyword_boost` — exit/entry boost from generic headings, no-match stays not_found, multi-pillar from one section, empty sections, case-insensitive match.
+  - Snippet routing — `build_routing_prompt` sends `" — "` separated content previews, not just titles.
+  - Integration — LLM misses a pillar, keyword boost rescues it; boost emits a log message.
+- [x] Full test suite: **792 passed, 5 skipped**.
 
 ---
 
@@ -435,7 +464,7 @@ Add `strategy_extraction` block to `config/llm.json`:
 ### Current status
 
 - [x] Research Phase complete through Milestone 8.
-- [x] `STRATEGY_SCHEMA.md` drafted and approved.
+- [x] `docs/spec/STRATEGY_SCHEMA.md` drafted and approved.
 - [ ] Research Phase Milestones 9–11 in progress.
 - [ ] Strategy Engineering phase not yet started.
 

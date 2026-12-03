@@ -70,44 +70,29 @@ def check_provenance(spec: StrategySpecification) -> None:
     """
     violations: list[str] = []
 
-    pillar_map: dict[str, PillarData] = {
-        "market_regime": spec.pillars.market_regime,
-        "market_eligibility": spec.pillars.market_eligibility,
-        "asset_selection": spec.pillars.asset_selection,
-        "entry_signal": spec.pillars.entry_signal,
-        "position_sizing": spec.pillars.position_sizing,
-        "risk_management": spec.pillars.risk_management,
-        "exit": spec.pillars.exit,
-        "portfolio": spec.pillars.portfolio,
-        "backtesting": spec.pillars.backtesting,
-    }
+    for pillar_name, rule in spec.iter_rules():
+        prefix = f"{pillar_name}/{rule.rule_id}"
 
-    for pillar_name, pillar_data in pillar_map.items():
-        for rule in pillar_data.rules:
-            prefix = f"{pillar_name}/{rule.rule_id}"
+        # Check 1: provenance label present (Pydantic already enforces type,
+        # but guard against empty strings if rule_id was set manually)
+        if not rule.provenance:
+            violations.append(f"{prefix}: missing provenance label")
 
-            # Check 1: provenance label present (Pydantic already enforces type,
-            # but guard against empty strings if rule_id was set manually)
-            if not rule.provenance:
-                violations.append(
-                    f"{prefix}: missing provenance label"
-                )
+        # Check 2: inferred rules need evidence
+        elif rule.provenance == ProvenanceLabel.INFERRED and not rule.evidence:
+            violations.append(
+                f"{prefix}: provenance='inferred' but 'evidence' is missing"
+            )
 
-            # Check 2: inferred rules need evidence
-            elif rule.provenance == ProvenanceLabel.INFERRED and not rule.evidence:
-                violations.append(
-                    f"{prefix}: provenance='inferred' but 'evidence' is missing"
-                )
-
-            # Check 3: quantforge_added must not appear in base spec
-            if (
-                spec.variant == "base"
-                and rule.provenance == ProvenanceLabel.QUANTFORGE_ADDED
-            ):
-                violations.append(
-                    f"{prefix}: 'quantforge_added' rule found in base spec "
-                    f"(only allowed in variants)"
-                )
+        # Check 3: quantforge_added must not appear in base spec
+        if (
+            spec.variant == "base"
+            and rule.provenance == ProvenanceLabel.QUANTFORGE_ADDED
+        ):
+            violations.append(
+                f"{prefix}: 'quantforge_added' rule found in base spec "
+                f"(only allowed in variants)"
+            )
 
     if violations:
         lines = "\n  ".join(violations)

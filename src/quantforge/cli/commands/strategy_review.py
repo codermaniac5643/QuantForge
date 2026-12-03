@@ -20,12 +20,40 @@ import click
 from quantforge.cli.common import json_output_option, print_json, print_table
 from quantforge.database.connection import get_session
 from quantforge.strategy.models.enums import StrategyStatus
-from quantforge.strategy.review import ReviewService, ReviewSummary
+from quantforge.strategy.models.spec import RuleObject
+from quantforge.strategy.review import ReviewService, ReviewSummary, unverified_formulas
 
 
 # ---------------------------------------------------------------------------
 # Markdown sheet renderer
 # ---------------------------------------------------------------------------
+
+
+def _render_rule(rule: RuleObject, lines: list[str]) -> None:
+    """Append the Markdown block for one rule to `lines`."""
+    prov = rule.provenance.value
+    prov_icon = {
+        "explicit": "📗",
+        "inferred": "📙",
+        "quantforge_added": "🔵",
+    }.get(prov, "")
+    lines.append(f"**{rule.rule_id}** {prov_icon} `{prov}`")
+    lines.append(f"> {rule.description}")
+    if rule.source_ref:
+        lines.append(f"> *Source ref:* {rule.source_ref}  ")
+    if rule.formula:
+        lines.append(f"> *Formula:* `{rule.formula}`  ")
+    if rule.timeframe:
+        lines.append(f"> *Timeframe:* {rule.timeframe}  ")
+    if rule.data_inputs:
+        lines.append(f"> *Data inputs:* {rule.data_inputs}  ")
+    if rule.evidence:
+        lines.append(f"> *Evidence:* {rule.evidence}  ")
+    elif rule.provenance.value == "inferred":
+        lines.append(f"> ⚠️ **MISSING EVIDENCE**  ")
+    if rule.notes:
+        lines.append(f"> *Notes:* {rule.notes}  ")
+    lines.append(f"")
 
 
 def _render_markdown(summary: ReviewSummary) -> str:
@@ -121,29 +149,62 @@ def _render_markdown(summary: ReviewSummary) -> str:
             continue
 
         for rule in pillar_data.rules:
-            prov = rule.provenance.value
-            prov_icon = {
-                "explicit": "📗",
-                "inferred": "📙",
-                "quantforge_added": "🔵",
-            }.get(prov, "")
-            lines.append(f"**{rule.rule_id}** {prov_icon} `{prov}`")
-            lines.append(f"> {rule.description}")
-            if rule.source_ref:
-                lines.append(f"> *Source ref:* {rule.source_ref}  ")
-            if rule.formula:
-                lines.append(f"> *Formula:* `{rule.formula}`  ")
-            if rule.timeframe:
-                lines.append(f"> *Timeframe:* {rule.timeframe}  ")
-            if rule.data_inputs:
-                lines.append(f"> *Data inputs:* {rule.data_inputs}  ")
-            if rule.evidence:
-                lines.append(f"> *Evidence:* {rule.evidence}  ")
-            elif rule.provenance.value == "inferred":
-                lines.append(f"> ⚠️ **MISSING EVIDENCE**  ")
-            if rule.notes:
-                lines.append(f"> *Notes:* {rule.notes}  ")
+            _render_rule(rule, lines)
+
+    # --- Paper-stated modifications ---
+    if spec.modifications:
+        lines.append(f"## Paper-Stated Modifications")
+        lines.append(f"")
+        for mod in spec.modifications:
+            lines.append(f"### {mod.modification_id}: {mod.title}")
+            lines.append(f"{mod.description}  ")
+            lines.append(f"*Affects:* {', '.join(mod.affected_pillars) or 'n/a'}  ")
+            lines.append(f"*Source:* {mod.source_ref}  ")
+            if mod.rationale:
+                lines.append(f"*Rationale:* {mod.rationale}  ")
+            if mod.reported_outcome:
+                lines.append(f"*Reported outcome:* {mod.reported_outcome}  ")
+            for param in mod.parameters:
+                src = f" ({param.source_ref})" if param.source_ref else ""
+                lines.append(f"*Parameter:* {param.name} = {param.value}{src}  ")
             lines.append(f"")
+            for rule in mod.rules:
+                _render_rule(rule, lines)
+
+    # --- Results the paper reports ---
+    if spec.reported_results:
+        lines.append("## Reported Results")
+        lines.append("")
+        lines.append("| Subject | Metric | Value | Period | Source |")
+        lines.append("|---------|--------|-------|--------|--------|")
+        for res in spec.reported_results:
+            cells = (res.subject, res.metric, res.value, res.period or "not stated", res.source_ref)
+            lines.append("| " + " | ".join(c.replace("|", "/").replace("\n", " ") for c in cells) + " |")
+        lines.append("")
+
+    # --- Formulas the PDF text layer cannot be trusted for ---
+    to_verify = [item.description for item in unverified_formulas(spec)]
+    unused = spec.extraction_metadata.get("page_formulas_not_in_rules") or []
+    to_verify += [f"On the page but in no rule: {v}" for v in unused]
+    if to_verify:
+        lines.append("## Check These Formulas Against the PDF")
+        lines.append("")
+        lines.append("Text extraction can garble equations. Approval needs your "
+                     "confirmation that you compared these with the PDF.")
+        lines.append("")
+        lines.extend(f"- {item}" for item in to_verify)
+        lines.append("")
+
+    # --- Numbers that exist only inside pictures ---
+    pictured = spec.extraction_metadata.get("pictured_figures") or []
+    if pictured:
+        lines.append("## Figures and Tables Shown as Pictures (Not Read)")
+        lines.append("")
+        lines.append("Their numbers are not in the PDF text, so results or settings "
+                     "printed there are missing from this spec.")
+        lines.append("")
+        lines.extend(f"- p.{f['page']}: {f['caption']}" for f in pictured)
+        lines.append("")
 
     # --- Missing components ---
     if spec.missing_components:
@@ -204,6 +265,7 @@ def review_list_cmd(output_json: bool) -> None:
     with get_session() as session:
         service = ReviewService(session)
         records = service.list_pending_review()
+        session.expunge_all()  # detach before session closes
 
     if not records:
         click.echo("No specs pending review.")
@@ -262,6 +324,7 @@ def review_show_cmd(
         except ValueError as e:
             click.echo(f"Error: {e}", err=True)
             sys.exit(1)
+        session.expunge_all()  # detach before session closes
 
     if output_file:
         md = _render_markdown(summary)
@@ -322,10 +385,13 @@ def review_show_cmd(
 @click.option("--reviewer", required=True, help="Your reviewer identifier.")
 @click.option("--yes", "confirmed", is_flag=True, default=False,
               help="Skip the interactive confirmation prompt.")
+@click.option("--formulas-checked", is_flag=True, default=False,
+              help="Confirm you compared every listed formula against the PDF.")
 def review_approve_cmd(
     strategy_id: str,
     reviewer: str,
     confirmed: bool,
+    formulas_checked: bool,
 ) -> None:
     """Approve a strategy spec after the checklist passes."""
     try:
@@ -341,6 +407,7 @@ def review_approve_cmd(
         except ValueError as e:
             click.echo(f"Error: {e}", err=True)
             sys.exit(1)
+        session.expunge_all()  # detach before session closes
 
         if not summary.checklist.passed:
             click.echo("\n❌  Cannot approve — checklist failures:\n")
@@ -351,6 +418,17 @@ def review_approve_cmd(
             click.echo()
             sys.exit(1)
 
+        pending = unverified_formulas(summary.spec) if summary.spec else []
+        if pending:
+            click.echo(f"\n📐  {len(pending)} item(s) to check against the PDF:\n")
+            for item in pending:
+                click.echo(f"  - {item.description}")
+            click.echo()
+            if not formulas_checked:
+                click.echo("❌  Cannot approve yet. Compare each item with the PDF, "
+                           "then run again with --formulas-checked.")
+                sys.exit(1)
+
         if not confirmed:
             click.echo(f"\n✅  All checklist items pass for spec {sid}.")
             confirmed = click.confirm("Approve this spec?", default=False)
@@ -359,7 +437,7 @@ def review_approve_cmd(
                 return
 
         try:
-            service.approve_spec(sid, reviewer_id=reviewer)
+            service.approve_spec(sid, reviewer_id=reviewer, formulas_checked=formulas_checked)
             session.commit()  # type: ignore[attr-defined]
         except (ValueError, Exception) as e:
             click.echo(f"Error: {e}", err=True)

@@ -23,7 +23,12 @@ from quantforge.strategy.models.enums import (
     ExtractionMethod,
     StrategyStatus,
 )
-from quantforge.strategy.review import ChecklistItem, ReviewChecklist, ReviewSummary
+from quantforge.strategy.review import (
+    ChecklistItem,
+    ReviewChecklist,
+    ReviewSummary,
+    UnverifiedItem,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -217,6 +222,26 @@ class TestReviewApproveCmd:
                 )
         assert result.exit_code == 0
         assert "approved" in result.output
+
+    @pytest.mark.parametrize("flag,exit_code", [([], 1), (["--formulas-checked"], 0)])
+    def test_approve_needs_formula_confirmation(self, runner, flag, exit_code):
+        sid = uuid.uuid4()
+        record = _make_record(strategy_id=sid)
+        summary = _make_summary(record=record, spec=MagicMock())
+        item = UnverifiedItem(key="k", description="entry_1 (p.7): x = y")
+        base = "quantforge.cli.commands.strategy_review."
+        with patch(base + "get_session"), patch(base + "ReviewService") as MockSvc, \
+                patch(base + "unverified_formulas", return_value=[item]):
+            svc = MockSvc.return_value
+            svc.get_review_summary.return_value = summary
+            result = runner.invoke(
+                cli,
+                ["strategy", "review", "approve", str(sid),
+                 "--reviewer", "analyst_01", "--yes", *flag],
+            )
+        assert result.exit_code == exit_code
+        assert "entry_1 (p.7): x = y" in result.output
+        assert svc.approve_spec.called is (exit_code == 0)
 
     def test_approve_fails_when_checklist_fails(self, runner):
         sid = uuid.uuid4()

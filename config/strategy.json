@@ -4,13 +4,22 @@
         "max_section_tokens": 1500,
         "fallback_to_full_text": true,
         "full_text_chunk_size_chars": 6000,
-        "full_text_chunk_overlap_chars": 200
+        "full_text_chunk_overlap_chars": 200,
+        "resegment_from_text": true,
+        "retry_missed_equations": true,
+        "pdf_layout_checks": true,
+        "formula_from_layout": true,
+        "formula_transcription": true,
+        "formula_max_pages": 12,
+        "formula_pages_per_call": 3,
+        "formula_dpi": 150
     },
     "token_budgets": {
         "per_paper_total": 20000,
         "routing_call": 1000,
         "extraction_per_group": 6000,
-        "validation_call": 3000
+        "validation_call": 3000,
+        "formula_call": 4000
     },
     "pillar_groups": {
         "entry_exit_regime": [
@@ -30,5 +39,8 @@
         "backtesting": [
             "backtesting"
         ]
+    },
+    "defaults": {
+        "risk_per_trade_pct": 2.0
     }
 }

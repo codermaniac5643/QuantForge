@@ -312,3 +312,79 @@ class TestStatusTransitions:
         """Every StrategyStatus must appear in ALLOWED_STATUS_TRANSITIONS."""
         for status in StrategyStatus:
             assert status in ALLOWED_STATUS_TRANSITIONS
+
+
+# ---------------------------------------------------------------------------
+# Fix 1 — ComponentStatus enum + PillarData.component_status
+# (EXTRACTION_IMPROVEMENTS.md Fix 1)
+# ---------------------------------------------------------------------------
+
+
+class TestComponentStatus:
+    """Fix 1: ComponentStatus enum has all required values."""
+
+    def test_component_status_valid_values(self):
+        """All 7 ComponentStatus values are accepted."""
+        from quantforge.strategy.models import ComponentStatus
+        expected = {
+            "explicit", "distributed", "partial", "ambiguous",
+            "not_found_after_review", "not_applicable", "not_reviewed",
+        }
+        assert {s.value for s in ComponentStatus} == expected
+
+    def test_component_status_is_str_enum(self):
+        """ComponentStatus values are plain strings (serialise to JSON cleanly)."""
+        from quantforge.strategy.models import ComponentStatus
+        assert isinstance(ComponentStatus.DISTRIBUTED.value, str)
+
+    def test_component_status_distributed_not_absent(self):
+        """A DISTRIBUTED pillar is distinct from absent — no present=False implied."""
+        from quantforge.strategy.models import ComponentStatus, PillarData
+        from quantforge.strategy.models.enums import ProvenanceLabel
+
+        rule = {
+            "rule_id": "entry_1",
+            "description": "Buy when price > upper band.",
+            "provenance": "explicit",
+            "source_ref": "Section 3",
+        }
+        pillar = PillarData(
+            present=True,
+            component_status=ComponentStatus.DISTRIBUTED.value,
+            rules=[rule],
+        )
+        assert pillar.component_status == "distributed"
+        assert pillar.present is True  # distributed ≠ absent
+
+    def test_pillar_data_backwards_compatible(self):
+        """Existing specs with present=True/False still work alongside component_status."""
+        from quantforge.strategy.models import PillarData
+
+        # Old-style: no component_status
+        old_absent = PillarData(present=False)
+        assert old_absent.component_status is None
+        assert old_absent.present is False
+
+        old_present = PillarData(present=True)
+        assert old_present.component_status is None
+        assert old_present.present is True
+
+    def test_pillar_data_component_status_none_by_default(self):
+        """component_status is None when not provided."""
+        from quantforge.strategy.models import PillarData
+        p = PillarData()
+        assert p.component_status is None
+
+    def test_pillar_data_invalid_component_status_raises(self):
+        """An invalid component_status value raises ValidationError."""
+        from pydantic import ValidationError
+        from quantforge.strategy.models import PillarData
+        with pytest.raises(ValidationError):
+            PillarData(present=False, component_status="invented_value")
+
+    def test_pillar_data_valid_component_statuses_accepted(self):
+        """All valid ComponentStatus string values are accepted in PillarData."""
+        from quantforge.strategy.models import ComponentStatus, PillarData
+        for status in ComponentStatus:
+            p = PillarData(present=False, component_status=status.value)
+            assert p.component_status == status.value

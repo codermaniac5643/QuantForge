@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID
 
@@ -114,10 +116,9 @@ def run_checklist(spec: StrategySpecification) -> ReviewChecklist:
 
     # --- Check 1: every rule has a provenance label ---
     missing_provenance: list[str] = []
-    for pillar_name, pillar_data in pillar_map.items():
-        for rule in pillar_data.rules:
-            if not rule.provenance:
-                missing_provenance.append(f"{pillar_name}/{rule.rule_id}")
+    for location, rule in spec.iter_rules():
+        if not rule.provenance:
+            missing_provenance.append(f"{location}/{rule.rule_id}")
 
     checklist.items.append(ChecklistItem(
         number=1,
@@ -131,10 +132,9 @@ def run_checklist(spec: StrategySpecification) -> ReviewChecklist:
 
     # --- Check 2: every inferred rule has evidence ---
     missing_evidence: list[str] = []
-    for pillar_name, pillar_data in pillar_map.items():
-        for rule in pillar_data.rules:
-            if rule.provenance == ProvenanceLabel.INFERRED and not rule.evidence:
-                missing_evidence.append(f"{pillar_name}/{rule.rule_id}")
+    for location, rule in spec.iter_rules():
+        if rule.provenance == ProvenanceLabel.INFERRED and not rule.evidence:
+            missing_evidence.append(f"{location}/{rule.rule_id}")
 
     checklist.items.append(ChecklistItem(
         number=2,
@@ -149,10 +149,9 @@ def run_checklist(spec: StrategySpecification) -> ReviewChecklist:
     # --- Check 3: no quantforge_added rules in base spec ---
     qf_rules: list[str] = []
     if spec.variant == "base":
-        for pillar_name, pillar_data in pillar_map.items():
-            for rule in pillar_data.rules:
-                if rule.provenance == ProvenanceLabel.QUANTFORGE_ADDED:
-                    qf_rules.append(f"{pillar_name}/{rule.rule_id}")
+        for location, rule in spec.iter_rules():
+            if rule.provenance == ProvenanceLabel.QUANTFORGE_ADDED:
+                qf_rules.append(f"{location}/{rule.rule_id}")
 
     checklist.items.append(ChecklistItem(
         number=3,
@@ -183,11 +182,20 @@ def run_checklist(spec: StrategySpecification) -> ReviewChecklist:
     # Heuristic: if entry_signal is present, class must include entry-related terms.
     # We only flag the most obvious contradictions — full semantic check is human judgment.
     cc = spec.completeness_class.value
-    entry_present = pillar_map["entry_signal"].present is True
-    exit_present = pillar_map["exit"].present is True
-    sizing_present = pillar_map["position_sizing"].present is True
-    risk_present = pillar_map["risk_management"].present is True
+    def _has(name: str) -> bool:
+        # "partial" means described but incomplete (e.g. a parameter is unstated);
+        # with extracted rules it is present for classification purposes.
+        pillar = pillar_map[name]
+        return pillar.present is True or (pillar.present == "partial" and bool(pillar.rules))
 
+    entry_present = _has("entry_signal")
+    exit_present = _has("exit")
+    sizing_present = _has("position_sizing")
+    risk_present = _has("risk_management")
+
+    # Exit rules may double as risk management (same definition as the validator),
+    # so a paper whose only protection is its exit can still be a complete strategy.
+    risk_present = risk_present or exit_present
     all_core_present = entry_present and exit_present and sizing_present and risk_present
     contradiction = False
     contradiction_detail = ""
@@ -243,6 +251,86 @@ def run_checklist(spec: StrategySpecification) -> ReviewChecklist:
     ))
 
     return checklist
+
+
+# ---------------------------------------------------------------------------
+# Formula verification
+# ---------------------------------------------------------------------------
+
+_PAGE_GAP_KEYS = (
+    ("equation_pages_without_formula", "Page {} has equations but no extracted formula"),
+    ("formula_pages_not_read", "Page {} has equations that were not fully read"),
+)
+
+
+@dataclass
+class UnverifiedItem:
+    """Something only a person comparing against the PDF can confirm."""
+    key: str            # identifies the item in a stored confirmation
+    description: str
+
+
+def unverified_formulas(spec: StrategySpecification) -> list[UnverifiedItem]:
+    """
+    Formulas (and equation pages) still needing a human check against the PDF.
+
+    A formula is exempt only if it matched the rebuild from PDF character
+    positions, was added by QuantForge, or was confirmed earlier with the same
+    text. Specs without that metadata have every formula listed.
+    """
+    metadata = spec.extraction_metadata
+    checked = set(metadata.get("formulas_checked_by_layout") or [])
+    confirmed = {
+        key
+        for entry in metadata.get("formulas_confirmed") or []
+        for key in entry.get("items", [])
+    }
+    rules = list(spec.iter_rules())
+    ids = [rule.rule_id for _, rule in rules]
+
+    items: list[UnverifiedItem] = []
+    for location, rule in rules:
+        if not rule.formula or rule.provenance == ProvenanceLabel.QUANTFORGE_ADDED:
+            continue
+        if rule.rule_id in checked and ids.count(rule.rule_id) == 1:
+            continue
+        items.append(UnverifiedItem(
+            key=f"{rule.rule_id}: {rule.formula}",
+            description=f"{rule.rule_id} ({location}; {rule.source_ref}): {rule.formula}",
+        ))
+    for name, text in _PAGE_GAP_KEYS:
+        for page in metadata.get(name) or []:
+            items.append(UnverifiedItem(key=f"{name}: {page}", description=text.format(page)))
+    return [item for item in items if item.key not in confirmed]
+
+
+class UnverifiedFormulasError(ValueError):
+    """Approval refused until the reviewer confirms the formulas against the PDF."""
+
+    def __init__(self, strategy_id: UUID, items: list[UnverifiedItem]) -> None:
+        self.items = items
+        listing = "\n".join(f"  - {item.description}" for item in items)
+        super().__init__(
+            f"Cannot approve spec {strategy_id} — {len(items)} item(s) need checking "
+            f"against the PDF, then confirmation:\n{listing}"
+        )
+
+
+def _record_confirmation(
+    file_path: str, reviewer_id: str, items: list[UnverifiedItem]
+) -> None:
+    """Add who confirmed what to the spec JSON, replacing the file atomically."""
+    path = Path(file_path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    metadata = data.setdefault("extraction_metadata", {})
+    metadata.setdefault("formulas_confirmed", []).append({
+        "by": reviewer_id,
+        "at": datetime.now(timezone.utc).isoformat(),
+        "items": [item.key for item in items],
+    })
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
 
 
 # ---------------------------------------------------------------------------
@@ -321,11 +409,16 @@ class ReviewService:
         self,
         strategy_id: UUID,
         reviewer_id: str,
+        formulas_checked: bool = False,
     ) -> StrategyRecord:
         """
         Approve a spec after the checklist passes.
 
+        formulas_checked: the reviewer states they compared every unverified
+        formula and equation page against the PDF. Recorded in the spec JSON.
+
         Raises:
+            UnverifiedFormulasError: unverified formulas and no confirmation.
             ValueError: spec not found or checklist fails.
             InvalidStatusTransitionError: status is not under_review.
         """
@@ -339,11 +432,17 @@ class ReviewService:
                 f"Cannot approve spec {strategy_id} — checklist failures:\n{failures}"
             )
 
+        pending = unverified_formulas(summary.spec) if summary.spec else []
+        if pending and not formulas_checked:
+            raise UnverifiedFormulasError(strategy_id, pending)
+
         record = self._repo.update_status(
             strategy_id=strategy_id,
             new_status=StrategyStatus.APPROVED,
             reviewer_id=reviewer_id,
         )
+        if pending:
+            _record_confirmation(summary.record.file_path, reviewer_id, pending)
         logger.info("ReviewService: approved spec %s by %r", strategy_id, reviewer_id)
         return record
 

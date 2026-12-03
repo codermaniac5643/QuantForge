@@ -37,12 +37,12 @@ logger = logging.getLogger(__name__)
 
 
 def _make_budget_manager(config_dir: Path):  # type: ignore[return]
-    """Load a BudgetManager from llm.json."""
-    from quantforge.config.loader import load_llm_config
+    """Load a BudgetManager from the strategy_extraction block of llm.json."""
+    from quantforge.config.loader import load_strategy_llm_config
     from quantforge.llm.budget import BudgetManager
 
-    llm_cfg = load_llm_config(config_dir)
-    return BudgetManager(config=llm_cfg)
+    cfg = load_strategy_llm_config(config_dir)
+    return BudgetManager.from_config(cfg)
 
 
 def _make_extraction_config(config_dir: Path):  # type: ignore[return]
@@ -98,7 +98,7 @@ def _run_one_paper(
             if not pipeline_result.success and not pipeline_result.is_partial:
                 # Extraction failed before any spec was assembled
                 writer.write_draft_on_failure(
-                    paper_id=paper_id,
+                    pipeline_result=pipeline_result,
                     error=pipeline_result.error or "unknown",
                 )
                 return {
@@ -200,12 +200,14 @@ def extract_single_cmd(
 
     with get_session() as session:
         paper = PaperRepository(session).get_by_id(pid)
+        paper_uuid = paper.id if paper is not None else None
 
-    if paper is None:
+    if paper is None or paper_uuid is None:
         click.echo(f"Error: paper {paper_id} not found in database.", err=True)
         sys.exit(1)
 
-    pkg_dir = _find_package_dir(paper, library_root)
+    pkg_dir = library_root / str(paper_uuid)
+    pkg_dir = pkg_dir if pkg_dir.is_dir() else None
     if pkg_dir is None:
         click.echo(
             f"Error: no Research Document Package found at {library_root / paper_id}.",
@@ -314,7 +316,14 @@ def extract_batch_cmd(
                     existing_ids.add(p.id)
             papers = [p for p in papers if p.id not in existing_ids]
 
-    if not papers:
+        # Capture all needed attributes before session closes
+        paper_tuples: list[tuple[UUID, Path | None]] = []
+        for p in papers:
+            pid = p.id
+            pkg_dir = library_root / str(pid)
+            paper_tuples.append((pid, pkg_dir if pkg_dir.is_dir() else None))
+
+    if not paper_tuples:
         click.echo(
             f"No papers in state={paper_state!r} to extract"
             + (" (after skipping existing specs)" if skip_existing else "")
@@ -324,17 +333,15 @@ def extract_batch_cmd(
 
     if not output_json:
         click.echo(
-            f"🔬  Batch extraction: {len(papers)} paper(s) in state={paper_state!r}",
+            f"🔬  Batch extraction: {len(paper_tuples)} paper(s) in state={paper_state!r}",
         )
 
     summaries: list[dict] = []
-    for i, paper in enumerate(papers, 1):
-        pid = paper.id
-        pkg_dir = _find_package_dir(paper, library_root)
+    for i, (pid, pkg_dir) in enumerate(paper_tuples, 1):
         if pkg_dir is None:
             if not output_json:
                 click.echo(
-                    f"  [{i}/{len(papers)}] ⚠️  Skipping {pid} — no package dir found.",
+                    f"  [{i}/{len(paper_tuples)}] ⚠️  Skipping {pid} — no package dir found.",
                 )
             summaries.append(
                 {
@@ -346,7 +353,7 @@ def extract_batch_cmd(
             continue
 
         if not output_json:
-            click.echo(f"  [{i}/{len(papers)}] Processing {pid} …")
+            click.echo(f"  [{i}/{len(paper_tuples)}] Processing {pid} …")
         summary = _run_one_paper(
             paper_id=pid,
             package_dir=pkg_dir,
@@ -357,7 +364,7 @@ def extract_batch_cmd(
         icon = {"success": "✅", "partial": "⚡"}.get(summary["outcome"], "❌")
         if not output_json:
             click.echo(
-                f"  [{i}/{len(papers)}] {icon}  {pid}  {summary['outcome']}",
+                f"  [{i}/{len(paper_tuples)}] {icon}  {pid}  {summary['outcome']}",
             )
 
     # Tally

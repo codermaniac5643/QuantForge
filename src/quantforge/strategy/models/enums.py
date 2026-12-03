@@ -49,6 +49,29 @@ class ComponentCoverage(str, Enum):
     ABSENT = "absent"
 
 
+class ComponentStatus(str, Enum):
+    """
+    Richer status for a single strategy pillar.
+    Additive — does not replace ComponentCoverage.
+    ComponentCoverage is used in the coverage map; ComponentStatus
+    is stored per-pillar and used for display and filtering.
+    """
+
+    EXPLICIT = "explicit"
+    # Rules exist but spread across multiple sections or other pillars
+    DISTRIBUTED = "distributed"
+    # Some rules present but essential parameters missing
+    PARTIAL = "partial"
+    # Evidence exists but cannot be confidently interpreted
+    AMBIGUOUS = "ambiguous"
+    # Targeted review found no supporting rule
+    NOT_FOUND_AFTER_REVIEW = "not_found_after_review"
+    # Component does not logically apply to this strategy (must include rationale)
+    NOT_APPLICABLE = "not_applicable"
+    # No adequate search has been performed yet
+    NOT_REVIEWED = "not_reviewed"
+
+
 class MissingImpact(str, Enum):
     """Severity of a missing component."""
 

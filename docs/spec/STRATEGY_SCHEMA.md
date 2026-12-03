@@ -63,6 +63,7 @@ completeness_class:   One value from Section 3.
 component_coverage:   Object — present/partial/absent for each pillar.
 notes:                Free text. Limitations, caveats, extraction difficulties.
 pillars:              Object containing the nine extraction pillars (Section 5).
+modifications:        List of paper-stated modifications (Section 7.1). Empty when the paper proposes none.
 ```
 
 ---
@@ -261,6 +262,77 @@ A `critical` missing component — typically sizing, stops, or exits — means t
 
 ---
 
+### 7.0 Reported Results
+
+Numbers the paper measured are not rules. They are recorded in the top-level `reported_results` list, which a replication backtest compares against; `backtesting` holds only the test settings.
+
+```
+metric:      Name of the measure (sharpe_ratio, annual_return, max_drawdown, ...).
+value:       Exactly as printed (text).
+subject:     The strategy, portfolio or benchmark measured.
+period:      Only when the paper ties a period to this number.
+provenance:  explicit or inferred (inferred needs evidence). Never quantforge_added.
+source_ref:  Section and page.
+```
+
+Values in table text whose columns cannot be told apart are not guessed.
+
+### 7.1 Paper-Stated Modifications
+
+Some papers present a base strategy and then propose and test changes to it (new fallback allocations, added signals, parameter optimisation, universe exclusions, walk-forward re-tuning). These are not base-strategy rules and not `quantforge_added` variants: the paper wrote them. They are recorded in the top-level `modifications` list, never inside the nine pillars.
+
+```
+modification_id:    "mod_1", "mod_2", ... in paper order.
+title:              Short name in the paper's wording.
+description:        What changes relative to the base strategy and why.
+affected_pillars:   Pillars the change touches (names from Section 5).
+rules:              Rule objects (Section 6). Provenance is explicit or inferred only.
+source_ref:         Section and page in the paper.
+reported_outcome:   What the paper reports happened. Omitted if it reports nothing.
+rationale:          Why the paper made the change, in its words. Optional.
+parameters:         Optional list of {name, value, source_ref}: every number, range, grid,
+                    window, count, or split the paper states for this change (value is text).
+```
+
+Rules: `quantforge_added` is forbidden here. The review checklist and post-extraction provenance checks cover modification rules. The base pillars must contain only the base strategy. Table values that the PDF text cannot align to columns are not guessed into `reported_outcome`.
+
+### 7.2 Deterministic post-processing
+
+Between Call 2 and Call 3 the pipeline cleans the extraction with no LLM call (`strategy/extraction/postprocess.py`):
+
+- **Prose in formulas:** a `formula` that is really a sentence (a run of four or more plain words) is moved to the rule's `notes` as `Paper wording: …`, so its words are not mistaken for undefined variables.
+- **PDF layout checks (before extraction):** numbers printed whole but stored as separate digits are listed in a note on their page; formulas cited from pages with display equations or broken math fonts are listed in `extraction_metadata.formulas_to_verify` and must be checked against the PDF before approval; equation pages no formula cites are listed in `equation_pages_without_formula`.
+- **Analysis is not strategy:** regression formulas move to `backtesting`; a volatility estimator used by sizing moves from `backtesting` to `position_sizing`; "modifications" that are regressions or decompositions are removed (recorded in `analysis_relocated`).
+- **Formulas, positions first:** on equation pages, display equations are rebuilt from character positions and sizes (subscripts, superscripts, operator limits, fraction bars, overlines) with no model call. A rebuild is offered only if it passes reliability checks (no broken-font characters, a relation, balanced non-empty brackets, one baseline). Pages with a numbered or unreadable equation left over are the **image backup**: rendered and read by a vision-capable model (`llm.json` `models.formulas`), batched `formula_pages_per_call` at a time up to `formula_max_pages`. Readings are appended to their sections before pillar extraction. `extraction_metadata` records `equations_rebuilt_from_layout`, `formulas_matching_page_reading`, `page_formulas_not_in_rules`, `formula_pages_read_from_images` and `formula_pages_not_read`; an image failure is recorded in `extraction_failures`. Only a rule matching a layout rebuild is left off `formulas_to_verify`; picture readings still need checking. Neither reading is proof: verify formulas against the PDF before approval.
+- **De-duplication:** a rule that repeats one in a canonical pillar is removed. Canonical homes: universe in `asset_selection`, bands/trailing stop/exit triggers in `exit`, leverage and exposure caps in `position_sizing`. A pillar left with no rules is `present: false` with a note pointing at the canonical pillar.
+- **Unique rule ids:** a colliding id is prefixed with its pillar (`backtesting.universe_1`).
+- **Information the paper does not state:** unvalued formula parameters (`n`, `k`, `TargetVol`), transaction costs absent or without a rate, and result tables not extracted are written to the pillar's `missing_note`, the pillar becomes `partial`, and the core-pillar gaps are appended to `methodology_assessment.key_missing_components`. An assessment of `directly_implementable` is lowered to `requires_additions`. The completeness class itself is unchanged: no "partial" class exists.
+- **Citation correction:** a rule's `Section X, p.N` is corrected when another section's text contains the rule much better than the cited one.
+- **Results chapters:** when a paper has modifications, its Results/Discussion/Summary chapters are excluded from base-pillar extraction.
+
+- **Risk placement:** rules the model put in `risk_management` that the placement policy assigns elsewhere are dropped or moved (stop restatements dropped when `exit` has a stop; cash allocation to `portfolio`; cost assumptions to `backtesting`; leverage caps to `position_sizing`). `risk_management` keeps only independent risk limits.
+
+Equation pages include those with numbered equations or broken maths fonts, and pages found from the PDF itself: a large maths operator on the page, or an equation that can be rebuilt from character positions (catches unnumbered equations). Sections are rebuilt from plain, dotted or Roman-numeral headings.
+
+The modifications call is given the base rules already extracted, so restatements are not listed as modifications, and it also returns the reported results found in modification sections (base pillar groups never see those). A formula made only of numbers is a worked example and moves to notes.
+
+A formula the text layer scattered over several lines is replaced by the page reading of the same equation when one reading clearly matches (`formulas_replaced_by_page_reading`); the scattered text stays in the notes, and an image reading still needs the reviewer's confirmation.
+
+Further deterministic checks:
+
+- A paper with no numbered headings is segmented at headings set in capitals. A section too short for the size filter that speaks of buying, selling, entering or exiting is joined to its neighbour.
+- A section naming two or more kinds of trading cost is also routed to backtesting.
+- A base-pillar rule is removed when it cites a section headed "Extension" or "Robustness" and repeats a modification rule (`extension_copies_removed`).
+- Captioned figures and tables that are pictures are not read. Their pages are listed in `pictured_figures` and on the review sheet.
+
+### 7.3 Default risk variant
+
+A safety backstop, never part of the base spec. The paper has its own risk management when `risk_management` has rules, or any pillar records a stop-loss measured from the buy point; a trailing stop alone does not count. Otherwise `quantforge strategy variant add-default-risk <strategy_id>` creates a `default_risk` variant with one `quantforge_added` rule: a stop from the buy price such that the loss costs at most `defaults.risk_per_trade_pct` (config/strategy.json, default 2%) of TOTAL capital, whatever the position size (25% position, 2% budget: stop 8% below the buy price). A trailing stop stays separate and the higher of the two is in force. If the paper has its own risk management the variant is refused, and any existing `default_risk` variant is retired.
+
+`extraction_metadata` records `prose_formulas_moved_to_notes`, `risk_rules_relocated`, `duplicates_removed`, `rule_ids_renamed`, `source_refs_corrected` and `information_not_in_paper`.
+
+---
+
 ## 8. Methodology Assessment
 
 A concise judgment of the paper's practical value. Keep it honest and brief.
@@ -390,6 +462,12 @@ A specification moves through these statuses:
 6. The methodology assessment is consistent with the extracted content.
 
 If any of these fail, status goes to `rejected` with reviewer notes explaining what needs to be corrected.
+
+**Formula verification (in addition to the six checks).** Approval is refused while any of these is unconfirmed:
+- a formula that did not match the rebuild from PDF character positions (`extraction_metadata.formulas_checked_by_layout`); image readings do not count, and specs without this field have every formula listed;
+- a page listed in `equation_pages_without_formula` or `formula_pages_not_read`.
+
+`quantforge_added` formulas are exempt. The reviewer compares each listed item with the PDF and reruns `quantforge strategy review approve <id> --reviewer <name> --formulas-checked` (`--yes` does not replace it). The reviewer, time and confirmed items are appended to `extraction_metadata.formulas_confirmed`; a formula whose text later changes needs confirming again. A layout match is not proof: check every buy, sell and sizing formula. The system cannot tell whether the reviewer actually looked.
 
 ### Review Output Options
 

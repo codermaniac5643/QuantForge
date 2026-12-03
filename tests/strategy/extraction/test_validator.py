@@ -276,3 +276,132 @@ async def test_validation_provider_error():
     )
     assert not result.success
     assert "provider down" in result.error
+
+
+# ---------------------------------------------------------------------------
+# Fix 4 — Formula completeness flags and split label flags
+# (EXTRACTION_IMPROVEMENTS.md Fix 4)
+# ---------------------------------------------------------------------------
+
+RESPONSE_WITH_FORMULA_FLAGS = {
+    "completeness_class": "entry_focused",
+    "methodology_assessment": {
+        "implementability": "requires_additions",
+        "suitable_for_backtest": False,
+        "primary_strength": "Clear entry signal.",
+        "primary_weakness": "Missing exit rules.",
+        "key_missing_components": ["exit"],
+        "reason": "Entry is defined but exit is absent.",
+    },
+    "flagged_rules": [],
+    "leakage_findings": [],
+    "formula_completeness_flags": [
+        {
+            "pillar": "entry_signal",
+            "rule_id": "entry_1",
+            "undefined_variables": ["N", "k"],
+            "issue": "formula_undefined_variable",
+        }
+    ],
+    "split_label_flags": [],
+}
+
+RESPONSE_WITH_SPLIT_FLAGS = {
+    "completeness_class": "entry_focused",
+    "methodology_assessment": {
+        "implementability": "requires_additions",
+        "suitable_for_backtest": False,
+        "primary_strength": "Clear entry signal.",
+        "primary_weakness": "Missing exit rules.",
+        "key_missing_components": ["exit"],
+        "reason": "Entry is defined but exit is absent.",
+    },
+    "flagged_rules": [],
+    "leakage_findings": [],
+    "formula_completeness_flags": [],
+    "split_label_flags": [
+        {
+            "rule_id": "data_period_1",
+            "assigned_label": "in-sample",
+            "issue": "split_label_without_evidence",
+        }
+    ],
+}
+
+
+def test_validation_result_has_formula_flags_field():
+    """ValidationResult initialises with empty formula_completeness_flags."""
+    result = ValidationResult()
+    assert result.formula_completeness_flags == []
+
+
+def test_validation_result_has_split_label_flags_field():
+    """ValidationResult initialises with empty split_label_flags."""
+    result = ValidationResult()
+    assert result.split_label_flags == []
+
+
+@pytest.mark.asyncio
+async def test_validation_parses_formula_flags():
+    """Mock response with formula flags is parsed into ValidationResult."""
+    budget = make_budget(make_llm_response(RESPONSE_WITH_FORMULA_FLAGS))
+    result = await validate_extraction(
+        extracted_pillars=SAMPLE_PILLARS,
+        missing_components=[],
+        not_found_pillars=[],
+        budget_manager=budget,
+    )
+    assert result.success
+    assert len(result.formula_completeness_flags) == 1
+    flag = result.formula_completeness_flags[0]
+    assert flag["pillar"] == "entry_signal"
+    assert flag["rule_id"] == "entry_1"
+    assert "N" in flag["undefined_variables"]
+    assert flag["issue"] == "formula_undefined_variable"
+
+
+@pytest.mark.asyncio
+async def test_validation_parses_split_label_flags():
+    """Mock response with split label flags is parsed correctly."""
+    budget = make_budget(make_llm_response(RESPONSE_WITH_SPLIT_FLAGS))
+    result = await validate_extraction(
+        extracted_pillars=SAMPLE_PILLARS,
+        missing_components=[],
+        not_found_pillars=[],
+        budget_manager=budget,
+    )
+    assert result.success
+    assert len(result.split_label_flags) == 1
+    flag = result.split_label_flags[0]
+    assert flag["rule_id"] == "data_period_1"
+    assert flag["assigned_label"] == "in-sample"
+    assert flag["issue"] == "split_label_without_evidence"
+
+
+@pytest.mark.asyncio
+async def test_validation_formula_flags_empty_when_absent():
+    """When response has no formula_completeness_flags key, field is empty list."""
+    budget = make_budget(make_llm_response(VALID_VALIDATION_RESPONSE))
+    result = await validate_extraction(
+        extracted_pillars=SAMPLE_PILLARS,
+        missing_components=[],
+        not_found_pillars=[],
+        budget_manager=budget,
+    )
+    assert result.success
+    assert result.formula_completeness_flags == []
+    assert result.split_label_flags == []
+
+
+@pytest.mark.asyncio
+async def test_validation_prompt_contains_formula_check():
+    """validation.py SYSTEM_PROMPT includes formula_undefined_variable instruction."""
+    from quantforge.llm.prompts.strategy.validation import SYSTEM_PROMPT
+    assert "formula_undefined_variable" in SYSTEM_PROMPT
+
+
+@pytest.mark.asyncio
+async def test_validation_prompt_contains_split_label_check():
+    """validation.py SYSTEM_PROMPT includes split_label_without_evidence instruction."""
+    from quantforge.llm.prompts.strategy.validation import SYSTEM_PROMPT
+    assert "split_label_without_evidence" in SYSTEM_PROMPT

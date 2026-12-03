@@ -2,11 +2,14 @@
 QuantForge CLI entry point.
 
 Usage:
+    quantforge research add --source arxiv --id <arxiv_id>
     quantforge research search
     quantforge research rank
     quantforge research acquire
+    quantforge research acquire --paper-id <UUID>
     quantforge research ingest
     quantforge research process
+    quantforge research process --paper-id <UUID>
     quantforge research status
     quantforge research report
     quantforge strategy extract single <paper_id>
@@ -25,6 +28,7 @@ Usage:
 
 import click
 
+from quantforge.cli.commands.add import add_cmd
 from quantforge.cli.commands.search import search_cmd
 from quantforge.cli.commands.rank import rank_cmd
 from quantforge.cli.commands.acquire import acquire_cmd
@@ -55,6 +59,7 @@ def strategy_group() -> None:
     """Strategy engineering commands."""
 
 
+research_group.add_command(add_cmd, name="add")
 research_group.add_command(search_cmd, name="search")
 research_group.add_command(rank_cmd, name="rank")
 research_group.add_command(acquire_cmd, name="acquire")

@@ -48,6 +48,8 @@ class ValidationResult:
     methodology_assessment: dict = field(default_factory=dict)
     flagged_rules: list[FlaggedRule] = field(default_factory=list)
     leakage_findings: list[LeakageFinding] = field(default_factory=list)
+    formula_completeness_flags: list[dict] = field(default_factory=list)
+    split_label_flags: list[dict] = field(default_factory=list)
     input_tokens: int = 0
     output_tokens: int = 0
     success: bool = True
@@ -64,7 +66,7 @@ def _parse_validation_response(content: str) -> dict:
             line for line in lines
             if not line.startswith("```")
         ).strip()
-    return json.loads(text)
+    return json.loads(text, strict=False)
 
 
 def _default_assessment() -> dict:
@@ -86,6 +88,8 @@ async def validate_extraction(
     budget_manager: BudgetManager,
     max_tokens: int = 3000,
     paper_id: str | None = None,
+    modifications: list[dict] | None = None,
+    verified_facts: list[str] | None = None,
 ) -> ValidationResult:
     """
     Call 3 — validate extracted rules and produce methodology assessment.
@@ -97,6 +101,9 @@ async def validate_extraction(
         budget_manager: LLM budget manager.
         max_tokens: Output token budget.
         paper_id: For per-paper budget tracking.
+        modifications: Paper-stated modifications, so the assessment can reflect
+            the paper's own reported outcomes.
+        verified_facts: Deterministically verified facts about the extraction.
 
     Returns:
         ValidationResult with completeness class, assessment, and findings.
@@ -107,6 +114,8 @@ async def validate_extraction(
         extracted_pillars=extracted_pillars,
         missing_components=missing_components,
         not_found_pillars=not_found_pillars,
+        modifications=modifications,
+        verified_facts=verified_facts,
     )
 
     request = LLMRequest(
@@ -146,12 +155,35 @@ async def validate_extraction(
 
             # Parse leakage findings
             for item in parsed.get("leakage_findings", []):
+                if item.get("found_in_pillar") == item.get("should_be_in_pillar"):
+                    continue  # not a move: the rule is already where it belongs
                 result.leakage_findings.append(LeakageFinding(
                     found_in_pillar=item.get("found_in_pillar", ""),
                     rule_id=item.get("rule_id", ""),
                     should_be_in_pillar=item.get("should_be_in_pillar", ""),
                     reason=item.get("reason", ""),
                 ))
+
+            # Parse formula completeness flags
+            result.formula_completeness_flags = [
+                {
+                    "pillar": item.get("pillar", ""),
+                    "rule_id": item.get("rule_id", ""),
+                    "undefined_variables": item.get("undefined_variables", []),
+                    "issue": item.get("issue", "formula_undefined_variable"),
+                }
+                for item in parsed.get("formula_completeness_flags", [])
+            ]
+
+            # Parse split label flags
+            result.split_label_flags = [
+                {
+                    "rule_id": item.get("rule_id", ""),
+                    "assigned_label": item.get("assigned_label", ""),
+                    "issue": item.get("issue", "split_label_without_evidence"),
+                }
+                for item in parsed.get("split_label_flags", [])
+            ]
 
             if result.leakage_findings:
                 logger.warning(
@@ -163,13 +195,25 @@ async def validate_extraction(
                     "Validation: %d rule(s) flagged for review",
                     len(result.flagged_rules),
                 )
+            if result.formula_completeness_flags:
+                logger.warning(
+                    "Validation: %d formula completeness flag(s) — undefined variables",
+                    len(result.formula_completeness_flags),
+                )
+            if result.split_label_flags:
+                logger.warning(
+                    "Validation: %d split label flag(s) — labels without evidence",
+                    len(result.split_label_flags),
+                )
 
             logger.info(
-                "Validation complete — class=%r implementability=%r leakage=%d flagged=%d",
+                "Validation complete — class=%r implementability=%r leakage=%d flagged=%d formula_flags=%d split_flags=%d",
                 result.completeness_class,
                 result.methodology_assessment.get("implementability"),
                 len(result.leakage_findings),
                 len(result.flagged_rules),
+                len(result.formula_completeness_flags),
+                len(result.split_label_flags),
             )
             result.success = True
             return result
