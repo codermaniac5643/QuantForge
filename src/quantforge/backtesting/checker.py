@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 
-from quantforge.backtesting.catalogue import INDICATORS, SIZING
+from quantforge.backtesting.catalogue import INDICATORS, INTRADAY_INDICATORS, SIZING
 from quantforge.backtesting.contract import (
     CONVENTION_OF_KIND, Percent, Param, RiskStop, StrategyContract, TrailingStop, param_value,
 )
@@ -90,6 +90,8 @@ def cited(contract: StrategyContract) -> Iterator[tuple[str, list[str], dict[str
     yield "fill", contract.fill.sources, {}
     yield "schedule", contract.schedule.sources, {}
     yield "sizing", contract.sizing.sources, contract.sizing.params
+    if contract.session:
+        yield "session", contract.session.sources, {}
     for i, limit in enumerate(contract.limits):
         yield f"limits[{i}]", limit.sources, limit.params
     yield "cash", contract.cash.sources, {}
@@ -253,7 +255,7 @@ def _check_wiring(contract: StrategyContract, report: CheckReport) -> None:
             err(f"indicators form a loop: {' -> '.join(trail + (name,))}")
             return None
         inputs = [resolve(i, trail + (name,), f"indicators.{name}") for i in ind.inputs]
-        cap = INDICATORS.get(ind.kind)
+        cap = (INTRADAY_INDICATORS if contract.bar == "1min" else INDICATORS).get(ind.kind)
         result = None
         if cap is None:
             if f"indicator {ind.kind}" not in missing:
@@ -275,6 +277,8 @@ def _check_wiring(contract: StrategyContract, report: CheckReport) -> None:
         need[name] = result
         return result
 
+    if (contract.bar == "1min") != (contract.sizing.kind == "volatility_target"):
+        err("volatility_target sizing and 1min bars go together")
     totals = [resolve(name, (), "indicators") for name in contract.indicators]
     for side_name, side in (("long", contract.long), ("short", contract.short)):
         for rule_name in ("entry", "exit"):

@@ -1,0 +1,431 @@
+{
+  "contract_schema": 1,
+  "contract_version": 1,
+  "strategy_id": "04909e59-be9e-44db-86ea-923b09af2609",
+  "paper_id": "2744d852-ef53-461c-ae9e-4696cfe16a4f",
+  "spec_version": 1,
+  "spec_sha256": "9338b5e39ae92617f318189a4e3a23eb2f3332c3de404dccb27c1fb97fc148de",
+  "variant": "niftybees_default_risk",
+  "contract_id": "beat_the_market_niftybees_default_risk",
+  "title": "Beat the Market intraday momentum on NIFTYBEES + 2% default risk",
+  "bar": "1min",
+  "universe": {
+    "assets": [
+      "niftybees"
+    ],
+    "sources": [
+      "spec:asset_1",
+      "decision:btm#instrument"
+    ]
+  },
+  "data": {
+    "fields": [
+      "close"
+    ],
+    "adjustment": "price",
+    "sources": [
+      "spec:bt_1",
+      "decision:btm#instrument"
+    ]
+  },
+  "session": {
+    "open": "09:15",
+    "close": "15:30",
+    "first_decision": "09:30",
+    "decision_minutes": [
+      0,
+      30
+    ],
+    "flat_at_close": true,
+    "sources": [
+      "spec:entry_7",
+      "spec:exit_3",
+      "spec:exit_1",
+      "decision:btm#hours",
+      "decision:btm#first"
+    ]
+  },
+  "indicators": {
+    "day_open": {
+      "kind": "session_open",
+      "inputs": [
+        "close"
+      ],
+      "params": {},
+      "sources": [
+        "spec:entry_5",
+        "decision:btm#open"
+      ]
+    },
+    "previous_close": {
+      "kind": "previous_session_close",
+      "inputs": [
+        "close"
+      ],
+      "params": {},
+      "sources": [
+        "spec:entry_5"
+      ]
+    },
+    "average_move": {
+      "kind": "time_of_day_abs_move",
+      "inputs": [
+        "close",
+        "day_open"
+      ],
+      "params": {
+        "period": 14
+      },
+      "sources": [
+        "spec:entry_1",
+        "spec:entry_2"
+      ]
+    },
+    "upper": {
+      "kind": "gap_band_upper",
+      "inputs": [
+        "day_open",
+        "previous_close",
+        "average_move"
+      ],
+      "params": {
+        "multiplier": 1
+      },
+      "sources": [
+        "spec:entry_5",
+        "spec:entry_4"
+      ]
+    },
+    "lower": {
+      "kind": "gap_band_lower",
+      "inputs": [
+        "day_open",
+        "previous_close",
+        "average_move"
+      ],
+      "params": {
+        "multiplier": 1
+      },
+      "sources": [
+        "spec:entry_5",
+        "spec:entry_4"
+      ]
+    },
+    "vwap": {
+      "kind": "session_vwap",
+      "inputs": [
+        "close"
+      ],
+      "params": {},
+      "sources": [
+        "spec:exit_6",
+        "decision:btm#vwap"
+      ]
+    },
+    "long_stop": {
+      "kind": "max_of",
+      "inputs": [
+        "upper",
+        "vwap"
+      ],
+      "params": {},
+      "sources": [
+        "spec:exit_6"
+      ]
+    },
+    "short_stop": {
+      "kind": "min_of",
+      "inputs": [
+        "lower",
+        "vwap"
+      ],
+      "params": {},
+      "sources": [
+        "spec:exit_6"
+      ]
+    },
+    "daily_volatility": {
+      "kind": "daily_return_stdev",
+      "inputs": [
+        "close"
+      ],
+      "params": {
+        "period": 14
+      },
+      "sources": [
+        "spec:size_4",
+        "spec:size_5"
+      ]
+    }
+  },
+  "long": {
+    "entry": {
+      "when": {
+        "op": "and",
+        "args": [
+          {
+            "op": "gt",
+            "args": [
+              "close",
+              "upper"
+            ]
+          },
+          {
+            "op": "gt",
+            "args": [
+              "close",
+              "vwap"
+            ]
+          }
+        ]
+      },
+      "sources": [
+        "spec:entry_6",
+        "decision:btm#wait",
+        "decision:btm#ties"
+      ]
+    },
+    "exit": {
+      "when": {
+        "op": "lt",
+        "args": [
+          "close",
+          "long_stop"
+        ]
+      },
+      "sources": [
+        "spec:exit_6",
+        "spec:exit_3",
+        "decision:btm#ties"
+      ]
+    }
+  },
+  "short": {
+    "entry": {
+      "when": {
+        "op": "and",
+        "args": [
+          {
+            "op": "lt",
+            "args": [
+              "close",
+              "lower"
+            ]
+          },
+          {
+            "op": "lt",
+            "args": [
+              "close",
+              "vwap"
+            ]
+          }
+        ]
+      },
+      "sources": [
+        "spec:entry_6",
+        "decision:btm#wait",
+        "decision:btm#ties"
+      ]
+    },
+    "exit": {
+      "when": {
+        "op": "gt",
+        "args": [
+          "close",
+          "short_stop"
+        ]
+      },
+      "sources": [
+        "spec:exit_6",
+        "spec:exit_3",
+        "decision:btm#ties"
+      ]
+    }
+  },
+  "stops": [
+    {
+      "kind": "capital_at_risk",
+      "side": "long",
+      "risk": {
+        "percent": 2.0
+      },
+      "touch_risk": {
+        "percent": 2.5
+      },
+      "sources": [
+        "quantforge_added",
+        "decision:btm#default_stop"
+      ]
+    },
+    {
+      "kind": "capital_at_risk",
+      "side": "short",
+      "risk": {
+        "percent": 2.0
+      },
+      "touch_risk": {
+        "percent": 2.5
+      },
+      "sources": [
+        "quantforge_added",
+        "decision:btm#default_stop"
+      ]
+    }
+  ],
+  "fill": {
+    "mode": "signal_close",
+    "sources": [
+      "spec:entry_7",
+      "decision:btm#fill"
+    ]
+  },
+  "schedule": {
+    "evaluate": "intraday",
+    "rebalance": "never",
+    "sources": [
+      "spec:entry_7"
+    ]
+  },
+  "sizing": {
+    "kind": "volatility_target",
+    "volatility": "daily_volatility",
+    "params": {
+      "target": {
+        "percent": 2
+      },
+      "cap": 4
+    },
+    "sources": [
+      "spec:size_3",
+      "spec:size_6"
+    ]
+  },
+  "limits": [],
+  "cash": {
+    "sources": [
+      "decision:btm#costs"
+    ]
+  },
+  "costs": {
+    "model": "none",
+    "params": {},
+    "sources": [
+      "decision:btm#costs"
+    ]
+  },
+  "ties": [
+    {
+      "case": "risk_stop_equality",
+      "rule": "stay_in_position",
+      "sources": [
+        "decision:btm#risk_tie"
+      ]
+    }
+  ],
+  "conventions": [],
+  "not_used": [
+    {
+      "rule_id": "bt_2",
+      "reason": "The paper's own test period; this run uses 2022 to 2026."
+    },
+    {
+      "rule_id": "bt_3",
+      "reason": "The paper's software."
+    },
+    {
+      "rule_id": "bt_6",
+      "reason": "Starting capital is set by the experiment."
+    },
+    {
+      "rule_id": "bt_7",
+      "reason": "Per-share dollar commission does not apply to this instrument."
+    },
+    {
+      "rule_id": "bt_8",
+      "reason": "Per-share dollar slippage does not apply to this instrument."
+    },
+    {
+      "rule_id": "bt_9",
+      "reason": "The benchmark is buy and hold of the traded instrument."
+    }
+  ],
+  "decisions": [
+    {
+      "id": "btm#instrument",
+      "text": "Test on NIFTYBEES one-minute bars (an Indian index ETF) in place of SPY; prices without dividends.",
+      "status": "accepted",
+      "recorded_in": "backtest_contracts/beat_the_market_niftybees_default_risk.json",
+      "decided_by": "user"
+    },
+    {
+      "id": "btm#hours",
+      "text": "Indian market hours: open 09:15, close 15:30, in place of 09:30 and 16:00.",
+      "status": "accepted",
+      "recorded_in": "backtest_contracts/beat_the_market_niftybees_default_risk.json",
+      "decided_by": "user"
+    },
+    {
+      "id": "btm#first",
+      "text": "The first decision of the day is at 09:30, then every hour and half hour.",
+      "status": "accepted",
+      "recorded_in": "backtest_contracts/beat_the_market_niftybees_default_risk.json",
+      "decided_by": "user"
+    },
+    {
+      "id": "btm#open",
+      "text": "The day's open is the closing price of the first (09:15) minute, because the opening prints are often false.",
+      "status": "accepted",
+      "recorded_in": "backtest_contracts/beat_the_market_niftybees_default_risk.json",
+      "decided_by": "user"
+    },
+    {
+      "id": "btm#vwap",
+      "text": "VWAP from 09:15: each minute's (high + low + close) / 3 weighted by volume; the 09:15 minute counts at its close.",
+      "status": "accepted",
+      "recorded_in": "backtest_contracts/beat_the_market_niftybees_default_risk.json",
+      "decided_by": "user"
+    },
+    {
+      "id": "btm#wait",
+      "text": "Enter long only if the price is also above VWAP, short only if also below it.",
+      "status": "accepted",
+      "recorded_in": "backtest_contracts/beat_the_market_niftybees_default_risk.json",
+      "decided_by": "user"
+    },
+    {
+      "id": "btm#ties",
+      "text": "A price exactly on a range edge or stop does nothing.",
+      "status": "accepted",
+      "recorded_in": "backtest_contracts/beat_the_market_niftybees_default_risk.json",
+      "decided_by": "user"
+    },
+    {
+      "id": "btm#fill",
+      "text": "Fill at the decision price, and separately one minute later.",
+      "status": "accepted",
+      "recorded_in": "backtest_contracts/beat_the_market_niftybees_default_risk.json",
+      "decided_by": "user"
+    },
+    {
+      "id": "btm#costs",
+      "text": "Costs are chosen per run and shown beside a run with none; no interest or financing is charged.",
+      "status": "accepted",
+      "recorded_in": "backtest_contracts/beat_the_market_niftybees_default_risk.json",
+      "decided_by": "user"
+    },
+    {
+      "id": "btm#default_stop",
+      "text": "Your default stop, run beside the version without it: a decision price losing more than 2% of total capital closes the trade; touching the 2.5% level closes it at once. Mirrored for short trades.",
+      "status": "accepted",
+      "recorded_in": "backtest_contracts/beat_the_market_niftybees_default_risk.json",
+      "decided_by": "user"
+    },
+    {
+      "id": "btm#risk_tie",
+      "text": "Capital-at-risk stop: stay in the trade on an exact touch of the 2% level.",
+      "status": "accepted",
+      "recorded_in": "backtest_contracts/beat_the_market_niftybees_default_risk.json",
+      "decided_by": "user"
+    }
+  ]
+}

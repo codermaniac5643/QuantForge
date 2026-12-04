@@ -55,6 +55,8 @@ def _with_tie(condition: Condition, rule: str, side: str) -> Condition:
 
 
 def _check_supported(contract: StrategyContract) -> None:
+    if contract.bar == "1min":
+        raise StrategyError("1min contracts run on the intraday engine (intraday.py)")
     pending = open_ties(contract) + open_conventions(contract)
     pending += [d.id for d in contract.decisions if d.status != "accepted"]
     if pending:

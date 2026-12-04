@@ -127,7 +127,7 @@ class RiskStop(_Strict):
     """
 
     kind: Literal["capital_at_risk"]
-    side: Literal["long"] = "long"
+    side: Literal["long", "short"] = "long"   # short: mirrored above the sale price
     risk: Param
     touch_risk: Param | None = None
     sources: Sources
@@ -170,7 +170,7 @@ class Fill(_Strict):
 
 
 class Schedule(_Strict):
-    evaluate: Literal["every_bar", "month_end"]
+    evaluate: Literal["every_bar", "month_end", "intraday"]
     rebalance: Literal["every_bar", "month_end", "never"]
     sources: Sources
 
@@ -289,6 +289,27 @@ class NotUsed(_Strict):
     reason: str = Field(min_length=10)
 
 
+_CLOCK = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
+class Session(_Strict):
+    """A trading day for an intraday strategy, in 
+exchange-local time."""
+
+    open: str = Field(pattern=_CLOCK)
+    close: str = Field(pattern=_CLOCK)
+    first_decision: str = Field(pattern=_CLOCK)
+    decision_minutes: list[Annotated[int, Field(ge=0, le=59)]] = Field(min_length=1)  # of each hour
+    flat_at_close: Literal[True]     # positions held overnight are not built
+    sources: Sources
+
+    @model_validator(mode="after")
+    def times_in_order(self) -> "Session":
+        if not self.open < self.first_decision < self.close:
+            raise ValueError("need open < first_decision < close")
+        return self
+
+
 class StrategyContract(_Strict):
     contract_schema: Literal[1]
     contract_id: str = Field(pattern=r"^[a-z0-9_]+$")
@@ -299,7 +320,8 @@ class StrategyContract(_Strict):
     spec_version: int = Field(ge=1)
     spec_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     variant: str = "base"
-    bar: Literal["1d", "1mo"]
+    bar: Literal["1d", "1mo", "1min"]
+    session: Session | None = None   # needed for, and only for, 1min bars
 
     universe: Universe
     data: DataNeed
@@ -324,6 +346,8 @@ class StrategyContract(_Strict):
         kinds = [(s.kind, s.side) for s in self.stops]
         if len(set(kinds)) != len(kinds):
             raise ValueError("one stop of each kind per side")
+        if (self.bar == "1min") != (self.session is not None):
+            raise ValueError("a session is needed for, and only for, 1min bars")
         if self.long is None and self.short is None:
             raise ValueError("a contract needs a long side, a short side, or both")
         return self

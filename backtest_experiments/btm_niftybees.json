@@ -1,0 +1,18 @@
+{
+  "experiment_id": "btm_niftybees",
+  "contract_id": "beat_the_market_niftybees",
+  "minute_dataset": "niftybees_20261204",
+  "start": "2022-02-01",
+  "end": "2026-12-03",
+  "starting_capital": 1000000,
+  "currency": "INR",
+  "data_fidelity": "proxy",
+  "metric_convention": "intraday_daily",
+  "also_leverage_caps": [
+    1.0
+  ],
+  "day_open": "first_bar_close",
+  "vwap_first_bar": "close",
+  "min_session_bars": 300,
+  "missing_decision_bar": "last_price"
+}

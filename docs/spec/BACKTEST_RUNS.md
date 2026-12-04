@@ -146,3 +146,29 @@ From run `century_reproduction_ed78e124c3e8`, same-day fill, no costs. Computed 
 | **Average return per trade** | 5.8% | 4.0% price move; 5.3% weighted by starting position size (the paper's formula is not confirmed) |
 
 The three rows in bold are not explained.
+
+## Beat the Market on NIFTYBEES (2026-12-04)
+
+**Not a reproduction:** an Indian index ETF in place of SPY, February 2022 to December 2026, with the user's data and rule choices ([review](../reviews/intraday_momentum_review.md)). Contracts `beat_the_market_niftybees` and `..._default_risk`; experiments `btm_niftybees*`; engine `intraday.py` (long and short, flat at the close).
+
+Filled at the decision price, leverage up to 4x:
+
+| Cost per side | Yearly return | Worst drawdown | Sharpe |
+|---|---|---|---|
+| None | 17.05% | 14.3% | 1.11 |
+| US-level estimate, 0.0025% | 12.51% | 17.8% | 0.85 |
+| India, charges only, 0.019% | -13.39% | 56.2% | -0.85 |
+| **India, charges and slippage, 0.025%** | **-21.26%** | **71.6%** | **-1.45** |
+| Placeholder, 0.10% | -76.02% | 99.9% | -7.50 |
+| Buy and hold NIFTYBEES | 9.85% | 15.3% | 0.83 |
+
+- India cost, one minute later: -23.51%. At 1x leverage: -8.21% (same-day), -9.11% (a minute later). With the default 2% stop: -21.28%.
+- With US-level cost at 1x: 2.95% a year.
+- 1,205 positions, about one a day; 37% winners before costs. Break-even is roughly 0.01% per side.
+- A separate script that uses no engine code gives the same position count and final equity to the rupee for the 4x same-day case at no cost, 0.0025%, 0.025% and 0.10%.
+
+### How the cost figures were chosen
+
+Chosen by Claude on the user's delegation. India (Zerodha, intraday, NSE): brokerage Rs 20 or 0.03% per order, whichever is lower; STT 0.025% on sells ([ETF article](https://support.zerodha.com/category/account-opening/resident-individual/ri-charges/articles/stt-etfs)); exchange 0.00307%; SEBI Rs 10 per crore; stamp 0.003% on buys; GST 18% ([charges](https://zerodha.com/charges)). Averaged over a buy and a sell: about 0.019% per side. Slippage about 0.006%: half of a Rs 0.03 spread quoted by [INDmoney](https://www.indmoney.com/blog/mutual-funds/nifty-bees-or-nifty-50-index-fund) (one example; market impact of large orders not modelled). US: [IBKR commissions](https://www.interactivebrokers.com/en/pricing/commissions-home.php) and the [SEC fee](https://www.finra.org/rules-guidance/notices/information-notice-20260317); the share price near 600 dollars is an assumption and the FINRA trading fee is not included.
+
+Not verified: that a broker allows 4x intraday leverage and intraday short selling on this ETF.

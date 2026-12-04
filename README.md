@@ -6,7 +6,7 @@
 
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-required-4169E1?logo=postgresql&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-1199%20passed-2ea44f)
+![Tests](https://img.shields.io/badge/tests-1218%20passed-2ea44f)
 ![Backtest](https://img.shields.io/badge/backtest-deterministic-8A2BE2)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
 
@@ -278,7 +278,7 @@ docs/                   specs, plans, reviews
 | Long-only daily and monthly backtests | ✅ Working |
 | NSE sector index data | ✅ Working |
 | NSE individual stocks | 🟡 Download and reading work; prices **not yet adjusted** for splits, bonuses or demergers ([plan](docs/planning/NSE_DATA_PLAN.md)) |
-| Intraday strategies | 🔜 Next |
+| Intraday, one instrument, long and short | ✅ Working |
 | Short selling, futures, changing stock universes | ⬜ Not built |
 
 **Reproducing the results above takes more than cloning.** Papers, extracted specs and price data are not in this repository. A contract only runs against its approved spec in your own database, and experiment files name data snapshots by download date. Downloaded data may also have been revised. Check NSE's and Upstox's terms before using their data.

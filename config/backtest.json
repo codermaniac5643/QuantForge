@@ -103,6 +103,12 @@
             "periods_per_year": 12,
             "sharpe": "excess_return_over_volatility",
             "source": "Monthly returns; Sharpe as (compound return minus the period's cash return) over volatility."
+        },
+        "intraday_daily": {
+            "sampling": "daily",
+            "periods_per_year": 252,
+            "sharpe": "mean_over_volatility",
+            "source": "Daily closing equity; Sharpe without a cash rate. The paper's own formula is not confirmed."
         }
     },
     "cost_profiles": {
@@ -112,6 +118,27 @@
                 "rate": 0.001
             },
             "source": "Chosen by the user on 2026-12-03: 0.10% of traded value for commission and slippage; a suggested level, not a published rate."
+        },
+        "india_etf_intraday": {
+            "model": "percent",
+            "params": {
+                "rate": 0.00025
+            },
+            "source": "Per side, 2026-12-04, chosen by Claude on the user's delegation. Zerodha intraday: Rs 20 per order, STT 0.025% on sells (ETF article), NSE 0.00307%, SEBI Rs 10 per crore, stamp 0.003% on buys, 18% GST: about 0.019%. Plus about 0.006% slippage, half of a Rs 0.03 spread quoted by INDmoney (Oct 2026)."
+        },
+        "india_etf_intraday_charges_only": {
+            "model": "percent",
+            "params": {
+                "rate": 0.00019
+            },
+            "source": "As india_etf_intraday but with no slippage at all: broker, tax and exchange charges only."
+        },
+        "us_level_estimate": {
+            "model": "percent",
+            "params": {
+                "rate": 0.000025
+            },
+            "source": "What-if, 2026-12-04: US-level cost per side for comparison. IBKR tiered $0.0035 a share, half a 1 cent spread and the SEC fee of $20.60 per million on sells, assuming a share near $600 (assumption)."
         }
     },
     "nse_bhavcopy": {

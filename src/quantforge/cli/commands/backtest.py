@@ -28,6 +28,7 @@ from quantforge.backtesting.data.sources import fetch
 from quantforge.backtesting.data.store import DatasetError, DatasetInfo, list_datasets, load_dataset
 from quantforge.backtesting.engine import EngineError
 from quantforge.backtesting.experiment import ExperimentConfig, load_backtest_paths
+from quantforge.backtesting.intraday_runner import IntradayExperiment, run_intraday
 from quantforge.backtesting.report import comparison_table, shown
 from quantforge.backtesting.runner import RunOutcome, run_backtest
 from quantforge.backtesting.checker import (
@@ -91,7 +92,7 @@ def contract_check_cmd(contract_file: Path) -> None:
             for item in items:
                 click.echo(f"  - {item}")
     if report.warmup_bars is not None:
-        click.echo(f"\nWarmup: {report.warmup_bars} bars of {contract.bar}")
+        click.echo(f"\nWarmup: {report.warmup_bars} {'sessions' if contract.bar == '1min' else 'bars of ' + contract.bar}")
     if report.state is ContractState.INVALID:
         sys.exit(1)
 
@@ -412,10 +413,12 @@ def backtest_run_cmd(contract_file: Path, config_file: Path, costs: str) -> None
         settings = json.loads(config_file.read_text(encoding="utf-8"))
         if "cost_profile" in settings:
             raise click.ClickException("leave cost_profile out of the experiment file; give --costs each run")
-        config = ExperimentConfig(**settings, cost_profile=costs)
+        intraday = contract.bar == "1min"
+        config = (IntradayExperiment if intraday else ExperimentConfig)(**settings, cost_profile=costs)
         paths = load_backtest_paths(BACKTEST_CONFIG)
-        outcome = run_backtest(contract, config, spec=spec, spec_status=status, repo_root=Path.cwd(),
-                               paths=paths, app_config=BACKTEST_CONFIG)
+        outcome = (run_intraday if intraday else run_backtest)(
+            contract, config, spec=spec, spec_status=status, repo_root=Path.cwd(),
+            paths=paths, app_config=BACKTEST_CONFIG)
     except (ValueError, EngineError, OSError) as e:
         raise click.ClickException(str(e)) from e
     try:

@@ -70,6 +70,8 @@ The paper's parameters were studied on the same history (Section 4.4 finds a wid
 
 Both must be recorded as decisions in the contract when it is written. Not built yet.
 
+Result of the NIFTYBEES test (2026-12-04): profitable before costs, losing at Indian retail costs. See [backtest runs](../spec/BACKTEST_RUNS.md).
+
 ## 8. What was corrected by hand
 
 The first extraction (2026-12-04, about $0.04) mixed three versions of the strategy in the base rules, missed the drawdowns and the SPY comparison, and flagged "VM" and "Short" as undefined. The final version is now the base; earlier stages are modifications.

@@ -22,7 +22,7 @@ def default_risk_variant(
     """
     if base.variant != "base":
         raise ValueError("a variant is made from a base contract")
-    if base.long is None or base.short is not None:
+    if base.bar != "1min" and (base.long is None or base.short is not None):
         raise ValueError("the default risk stop is built for long-only contracts so far")
     data = base.model_dump(mode="json", exclude_none=True)
     data |= {
@@ -31,9 +31,12 @@ def default_risk_variant(
         "title": f"{base.title} + {risk_pct:g}% default risk",
         "variant": DEFAULT_RISK_VARIANT,
     }
-    stop = {"kind": "capital_at_risk", "side": "long", "risk": {"percent": risk_pct},
-            "sources": ["quantforge_added"]}
-    if touch_pct is not None:
-        stop["touch_risk"] = {"percent": touch_pct}
-    data.setdefault("stops", []).append(stop)
+    for side in ("long", "short"):
+        if getattr(base, side) is None:
+            continue
+        stop = {"kind": "capital_at_risk", "side": side, "risk": {"percent": risk_pct},
+                "sources": ["quantforge_added"]}
+        if touch_pct is not None:
+            stop["touch_risk"] = {"percent": touch_pct}
+        data.setdefault("stops", []).append(stop)
     return StrategyContract.model_validate(data)
