@@ -6,6 +6,7 @@ quantforge backtest contract decide <file>  you answer the open tie questions
 quantforge backtest data fetch|import|list|check   market data snapshots
 quantforge backtest data nse download|status|build NSE daily files, resumable
 quantforge backtest data indices <group>            index history from Upstox
+quantforge backtest data minutes <instrument>       one-minute bars from Upstox
 quantforge backtest run <contract> --config <file> --costs <profile>
 quantforge backtest report|compare <run_id>
 """
@@ -21,7 +22,7 @@ import click
 import httpx
 from sqlalchemy.exc import SQLAlchemyError
 
-from quantforge.backtesting.data import nse, upstox
+from quantforge.backtesting.data import minutes, nse, upstox
 from quantforge.backtesting.data.checks import Thresholds, check_against_contract, check_data
 from quantforge.backtesting.data.sources import fetch
 from quantforge.backtesting.data.store import DatasetError, DatasetInfo, list_datasets, load_dataset
@@ -300,6 +301,32 @@ def data_indices_cmd(group: str, end: datetime | None) -> None:
     report = paths.data_dir / "upstox" / f"{manifests[0].dataset_id}_quality.json"
     report.write_text(json.dumps(problems, indent=1), encoding="utf-8")
     click.echo(f"counts saved to {report}")
+
+
+@data_group.command("minutes")
+@click.argument("instrument")
+@click.option("--to", "end", type=click.DateTime(["%Y-%m-%d"]), help="Defaults to yesterday.")
+def data_minutes_cmd(instrument: str, end: datetime | None) -> None:
+    """Fetch one-minute bars for a configured instrument. Safe to stop and run again."""
+    paths, settings = load_backtest_paths(BACKTEST_CONFIG), _config()["upstox_minutes"]
+    get = nse.http_getter(nse.NseSettings(**{
+        **_config()["nse_bhavcopy"],
+        "timeout_seconds": settings["timeout_seconds"], "max_bytes": settings["max_bytes"]}))
+    last = end.date() if end else date.today() - timedelta(days=1)
+    if last >= date.today():
+        raise click.ClickException("end must be before today: today's bars may be unfinished")
+    try:
+        folder, report = minutes.fetch_minutes(
+            instrument, settings, paths.data_dir, last, get, progress=click.echo)
+    except DatasetError as e:
+        raise click.ClickException(str(e)) from e
+    click.echo(f"\nsaved {folder}")
+    click.echo(f"days {report['days']}, full day {report['full_day_bars']} bars, "
+               f"days with fewer {len(report['days_with_fewer_bars'])}, "
+               f"months without bars {len(report['months_without_bars'])}, "
+               f"bars without volume {report['bars_without_volume']}, "
+               f"inconsistent high/low {report['low_or_high_inconsistent']}")
+    click.echo(f"details: {folder / 'quality.json'}")
 
 
 @data_group.group("nse")

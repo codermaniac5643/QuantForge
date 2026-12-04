@@ -166,5 +166,17 @@
                 "nifty_energy": "NSE_INDEX|Nifty Energy"
             }
         }
+    },
+    "upstox_minutes": {
+        "url_template": "https://api.upstox.com/v3/historical-candle/{key}/minutes/1/{end}/{start}",
+        "start": "2022-01-01",
+        "delay_seconds": 0.5,
+        "timeout_seconds": 60,
+        "attempts": 3,
+        "retry_wait_seconds": 5,
+        "max_bytes": 20000000,
+        "instruments": {
+            "niftybees": "NSE_EQ|INF204KB14I2"
+        }
     }
 }

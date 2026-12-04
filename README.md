@@ -6,7 +6,7 @@
 
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-required-4169E1?logo=postgresql&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-1195%20passed-2ea44f)
+![Tests](https://img.shields.io/badge/tests-1199%20passed-2ea44f)
 ![Backtest](https://img.shields.io/badge/backtest-deterministic-8A2BE2)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
 
@@ -115,6 +115,7 @@ quantforge --help
 ```bash
 quantforge backtest data fetch french48_vw_daily        # 48 US industries since 1926
 quantforge backtest data indices sector_indices         # NSE sector indices
+quantforge backtest data minutes niftybees              # one-minute ETF bars since 2022
 quantforge backtest data list
 ```
 
@@ -236,6 +237,7 @@ Every run asks for your costs and shows them **beside** the paper's own assumpti
 | `data import` | Load your own CSV prices |
 | `data list` / `check` | See and verify stored snapshots |
 | `data indices <group>` | NSE index history from Upstox |
+| `data minutes <instrument>` | One-minute bars from Upstox; safe to stop and resume |
 | `data nse download` / `status` / `build` | Every NSE stock, day by day; safe to stop and resume |
 | `run` | Backtest a contract |
 | `report` / `compare` | Read a saved run |

@@ -61,6 +61,15 @@ $0.0035 commission and $0.001 slippage per share, $100,000 starting capital, May
 
 The paper's parameters were studied on the same history (Section 4.4 finds a wider range gives a better Sharpe in hindsight).
 
+### Decided by the user (2026-12-04), for the NIFTYBEES test
+
+| Question | Decision |
+|---|---|
+| Bad opening prices ([data notes](../spec/BACKTEST_DATA.md)) | The day's open is the **closing price of the first (09:15) minute**. This departs from the paper's rule |
+| Special short sessions | **Skipped** |
+
+Both must be recorded as decisions in the contract when it is written. Not built yet.
+
 ## 8. What was corrected by hand
 
 The first extraction (2026-12-04, about $0.04) mixed three versions of the strategy in the base rules, missed the drawdowns and the SPY comparison, and flagged "VM" and "Short" as undefined. The final version is now the base; earlier stages are modifications.

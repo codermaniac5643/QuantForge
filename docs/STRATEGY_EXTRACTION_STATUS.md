@@ -137,7 +137,7 @@ The approved base spec keeps formulas as printed. Corrections above are backtest
 ## 9. How to work on it
 
 ```bash
-python3 -m pytest -q      # 2026-12-03, with NSE data tests: 1195 passed, 5 skipped
+python3 -m pytest -q      # 2026-12-03, with NSE data tests: 1199 passed, 5 skipped
 
 # Add a manually downloaded SSRN PDF
 quantforge research ingest --file <pdf> --source ssrn --source-id <id> --process

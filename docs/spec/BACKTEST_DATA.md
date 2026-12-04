@@ -82,6 +82,28 @@ Snapshots of 2026-12-03: `nse_sector_indices_20261203` (and `_open_`, `_low_`), 
 | False move | Nifty IT falls 91% on 2004-05-28: looks like a change of index base. Not repaired |
 | Unexplained | Nifty Metal rises 32% on 2006-11-21. Not repaired |
 
+## One-minute bars (Upstox)
+
+Code: `data/minutes.py`. Instruments: `upstox_minutes` in `config/backtest.json`.
+
+```bash
+quantforge backtest data minutes niftybees      # safe to stop and run again with the same end date
+```
+
+Writes `market_data/minute/<name>_<date>/` (`data.parquet` in long form, `manifest.json`, `quality.json`). The backtest engine does not read minute bars yet.
+
+### NIFTYBEES, snapshot of 2026-12-04
+
+455,369 bars, 1,220 days, 3 January 2022 to 3 December 2026. Every Nifty 50 trading day in the daily index data (to 2 December) is present.
+
+| Finding | Detail |
+|---|---|
+| **Bad opening prices** | The 09:15 bar's open differs from its own close by more than 1% on 283 days (more than 2% on 121, more than 5% on 17; mostly 2022-2023). Example, 2022-01-17: opens 223.00, closes the minute at 197.20. Cause not confirmed. The stored data is not repaired. User's choice (2026-12-04) for the backtest: take the first minute's close as the day's open |
+| Special sessions | Short days of 60 to 105 bars, such as 2022-10-24, 2023-11-12, 2024-03-02, 2024-05-18, 2024-11-01, 2025-10-21, 2026-11-08. User's choice: skip them in the backtest |
+| Missing minutes | A few days short by 1 to 15 bars (2022-03-07, 2023-07-12, 2023-07-24, 2023-08-07, 2024-04-23) |
+| No volume | 6 bars |
+| Against the Nifty index | Daily return correlation 0.96; 5 days differ by more than 1% |
+
 ## Not covered yet
 
 exchange holiday calendars (needed from M29 and M30), futures, single stocks, FX, inflation.
