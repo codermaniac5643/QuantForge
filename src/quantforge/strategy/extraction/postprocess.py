@@ -209,7 +209,8 @@ def dedupe_pillars(all_pillars: dict) -> list[str]:
 # risk_management keeps only independent risk limits (per-trade risk, drawdown,
 # concentration, hedges).
 _STOP_WORDS = re.compile(
-    r"stop[- ]?loss|trailing stop|stopped out|lower band|close[sd]? out|exit", re.I)
+    r"stop[- ]?loss|trailing stop|stopped out|lower band|close[sd]? out|exit"
+    r"|\bclos(?:e|es|ed|ing)\s+(?:it\b|(?:(?:the|a|an|all)\s+)?(?:existing\s+|open\s+)?positions?\b)", re.I)
 _CASH_WORDS = re.compile(r"treasury|t-bill|uninvested cash|available cash|idle cash", re.I)
 _COST_WORDS = re.compile(r"borrowing cost|financing cost|interest rate on", re.I)
 _LEVERAGE_WORDS = re.compile(r"leverage|exposure cap|cap(?:s|ped)? (?:total )?(?:portfolio )?exposure", re.I)
@@ -382,8 +383,11 @@ _TABLE_REF = re.compile(r"\bTable\s+(\d+)")
 
 
 def _symbol_has_value(symbol: str, text: str) -> bool:
+    links = r"=|≥|≤|equals|set to"
+    if len(symbol) > 1 and symbol.isupper():
+        links += r"|of(?:\s+approximately)?"      # "a VM of 1"
     return bool(re.search(
-        rf"(?<![A-Za-z]){re.escape(symbol)}\s*(?:=|≥|≤|equals|set to)\s*\d", text))
+        rf"(?<![A-Za-z]){re.escape(symbol)}\s*(?:{links})\s*\d", text))
 
 
 def _formula_symbols(rule: dict) -> set[str]:
@@ -726,3 +730,73 @@ def _content_words(text: object) -> set[str]:
 
 
 _FILLER_WORDS = {"the", "of", "in", "to", "and", "or", "if", "on", "as", "with", "are", "is", "all"}
+
+
+# ---------------------------------------------------------------------------
+# 6. Two versions of the strategy in the base rules
+# ---------------------------------------------------------------------------
+
+# Papers often build a strategy in stages. The base rules must hold one of them.
+_TRADING_PILLARS = ("entry_signal", "exit", "position_sizing", "risk_management", "portfolio")
+_EARLIER_VERSION = re.compile(
+    r"\bbase[- ](?:model|version|variant|portfolio)\b|\bvariants?\b|\b(?:initial|original) (?:model|version)\b",
+    re.I)
+_MAX_LHS_CHARS = 60
+
+
+def find_competing_definitions(all_pillars: dict) -> list[str]:
+    """
+    Signs that the base rules mix alternative versions: one quantity defined by
+    different formulas, or a trading rule that names itself a variant or the
+    base model. A reviewer decides which version is the strategy; nothing is
+    removed here.
+    """
+    definitions: dict[str, dict[str, list[str]]] = {}
+    shown: dict[str, str] = {}
+    findings: list[str] = []
+    for pillar in _TRADING_PILLARS:
+        data = all_pillars.get(pillar)
+        if not isinstance(data, dict):
+            continue
+        for rule in data.get("rules", []) or []:
+            rid = str(rule.get("rule_id"))
+            if _EARLIER_VERSION.search(_as_text(rule.get("description"))):
+                findings.append(f"{rid} names a version of the strategy: "
+                                f"{_as_text(rule.get('description'))[:120]}")
+            for line in _as_text(rule.get("formula")).splitlines():
+                parts = _ASSIGN.split(line, maxsplit=1)
+                if len(parts) != 2:
+                    continue
+                name, value = (re.sub(r"[_^]", "", _norm_formula(p)) for p in parts)
+                if not value or len(name) > _MAX_LHS_CHARS or not re.search(r"[^\W\d_]", name):
+                    continue
+                shown.setdefault(name, parts[0].strip())
+                rules = definitions.setdefault(name, {}).setdefault(value, [])
+                if rid not in rules:
+                    rules.append(rid)
+    for name, values in definitions.items():
+        if len(values) > 1:
+            who = " | ".join(", ".join(ids) for ids in values.values())
+            findings.append(f"{shown[name]} is defined {len(values)} different ways: {who}")
+    return findings
+
+
+# ---------------------------------------------------------------------------
+# 7. Result figures the paper has that were not captured
+# ---------------------------------------------------------------------------
+
+_RESULT_FIGURES = {
+    "maximum drawdown": (re.compile(r"\bMDD\b|max(?:imum|\.)? draw[- ]?down", re.I), re.compile(r"draw|mdd", re.I)),
+    "Sharpe ratio": (re.compile(r"sharpe", re.I), re.compile(r"sharpe", re.I)),
+}
+
+
+def result_figures_not_captured(source_text: str, results: Iterable[Any]) -> list[str]:
+    """Headline measures the paper mentions of which no reported result was captured."""
+    captured = " ".join(_as_text(r.get("metric")) for r in results or [] if isinstance(r, dict))
+    return [
+        f"The paper mentions {label}, but no such result was captured."
+        for label, (mentioned, metric) in _RESULT_FIGURES.items()
+        if mentioned.search(source_text) and not metric.search(captured)
+    ]
+

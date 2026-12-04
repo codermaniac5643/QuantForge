@@ -182,6 +182,16 @@ def _render_markdown(summary: ReviewSummary) -> str:
             lines.append("| " + " | ".join(c.replace("|", "/").replace("\n", " ") for c in cells) + " |")
         lines.append("")
 
+    # --- Signs that something is wrong with the extraction ---
+    for key, heading in (("competing_definitions", "Possibly Mixed Versions of the Strategy"),
+                         ("result_figures_not_captured", "Results Not Captured")):
+        found = spec.extraction_metadata.get(key) or []
+        if found:
+            lines.append(f"## {heading}")
+            lines.append("")
+            lines.extend(f"- {item}" for item in found)
+            lines.append("")
+
     # --- Formulas the PDF text layer cannot be trusted for ---
     to_verify = [item.description for item in unverified_formulas(spec)]
     unused = spec.extraction_metadata.get("page_formulas_not_in_rules") or []

@@ -10,6 +10,8 @@ Read `AGENTS.md` and `CLAUDE.md` for project rules. Where `CLAUDE.md` disagrees 
 
 > **2026-12-04:** the Faber tactical allocation paper was removed from the project at the user's request (the paper is too old). Mentions of it below are history; its files, data and database rows are no longer here.
 
+> **2026-12-04, Beat the Market (SSRN 4824172, paper `2744d852-ef53-461c-ae9e-4696cfe16a4f`):** one paid run, $0.0365. Corrected by hand and approved: spec v1 `04909e59-be9e-44db-86ea-923b09af2609` ([review](reviews/intraday_momentum_review.md)). Code fixes (offline, **not confirmed by a live run**): mixed-version warning, missed drawdown/Sharpe warning, "VM of 1" and "Long/Short" false alarms, formulas held inside a rule no longer reported missing, closing rules in risk_management recognised as exits, prompts say the headline version is the strategy. The mixed-version check also fires on the approved Century spec (textbook and adapted channel formulas both in entry) and trend following on stocks (two weight formulas); those specs are unchanged.
+
 ## 1. Goal
 
 The user's priority: **the extraction engine must work on any paper and produce data that matches the PDF.** Backtesting comes next.
@@ -135,7 +137,7 @@ The approved base spec keeps formulas as printed. Corrections above are backtest
 ## 9. How to work on it
 
 ```bash
-python3 -m pytest -q      # 2026-12-03, with NSE data tests: 1182 passed, 5 skipped
+python3 -m pytest -q      # 2026-12-03, with NSE data tests: 1195 passed, 5 skipped
 
 # Add a manually downloaded SSRN PDF
 quantforge research ingest --file <pdf> --source ssrn --source-id <id> --process

@@ -154,6 +154,8 @@ _VARIABLE_STOPWORDS = frozenset({
     # input series names, not parameters
     "PRICE", "CLOSE", "OPEN", "HIGH", "LOW", "VOLUME", "RETURN",
     "Price", "Close", "Open", "High", "Low", "Volume", "Return",
+    # position sides used as labels ("Short TrailingStop = ...")
+    "Long", "Short", "LONG", "SHORT",
 })
 
 

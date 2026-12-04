@@ -73,7 +73,9 @@ from quantforge.strategy.extraction.postprocess import (
     drop_extension_copies,
     demote_prose_formulas,
     equations_not_captured,
+    find_competing_definitions,
     find_missing_information,
+    result_figures_not_captured,
     missed_equations_by_section,
     relocate_analysis_rules,
     relocate_risk_rules,
@@ -971,7 +973,14 @@ async def run_extraction_pipeline(
     core_gaps = core_missing_summary(missing_info)
     missed_equations = equations_not_captured(
         source_text, _all_rules(pillars, extraction.modifications))
+    competing = find_competing_definitions(pillars)
+    results_missing = result_figures_not_captured(source_text, extraction.reported_results)
+    if competing:
+        logger.warning("Paper %s: the base rules may mix versions of the strategy: %s",
+                       paper_id_str, "; ".join(competing))
     postprocess_audit = {
+        "competing_definitions": competing,
+        "result_figures_not_captured": results_missing,
         "equation_retry": equation_retry,
         "formulas_sanitized": sanitized,
         "prose_formulas_moved_to_notes": demoted,

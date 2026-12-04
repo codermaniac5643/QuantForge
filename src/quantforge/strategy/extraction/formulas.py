@@ -176,6 +176,7 @@ def check_against_page_readings(
     `formulas` are page readings (layout rebuilds and image transcriptions).
     Returns (rule ids whose formula equals one, readings no rule carries).
     """
+    rules = list(rules)
     legible = [f for f in formulas if f.get("legible") is not False]
     known = {_norm_formula(f["formula"]): f for f in legible}
     matched: list[str] = []
@@ -185,11 +186,20 @@ def check_against_page_readings(
         if key and key in known:
             matched.append(str(rule.get("rule_id")))
             used.add(key)
+    # A reading is also carried when it is part of a rule's formula (a rule may
+    # hold two equations) or differs only in how subscripts are written. This
+    # silences the warning; it does not count as a checked formula.
+    held = [_loose(r.get("formula")) for r in rules if r.get("formula")]
     unused = [
         f"p.{f['page']}: {' '.join(str(f['formula']).split())[:160]}"
-        for k, f in known.items() if k not in used
+        for k, f in known.items()
+        if k not in used and not any(_loose(f["formula"]) in h for h in held)
     ]
     return matched, unused
+
+
+def _loose(formula: object) -> str:
+    return re.sub(r"[_^]", "", _norm_formula(formula))
 
 
 # Share of letters and digits two formulas must have in common to be the same one.
