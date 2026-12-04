@@ -29,6 +29,7 @@ from quantforge.backtesting.intraday import (
 )
 from quantforge.backtesting.metrics import Convention, performance, yearly_returns
 from quantforge.backtesting.report import FEW_TRADES, shown
+from quantforge.backtesting.research import guard, record_trial
 from quantforge.backtesting.runner import RunError, RunOutcome, _convention
 
 INTRADAY_ENGINE_VERSION = "0.1.0"
@@ -176,6 +177,8 @@ def run_intraday(
         raise RunError("the contract's own cost model is not applied intraday; record costs as a decision")
     convention = _convention(app_config, config.metric_convention)
     chosen = load_cost_profile(app_config, config.cost_profile)
+    guard(repo_root, app_config, contract.model_dump(mode="json"), config.model_dump(mode="json"),
+          chosen.model_dump())
     frame, data_hash = load_minutes(paths.data_dir, config.minute_dataset)
     frame = frame[frame.time < pd.Timestamp(config.end) + pd.Timedelta(days=1)].reset_index(drop=True)
     sessions = split_sessions(frame, contract.session.open, contract.session.close, config.rules())
@@ -274,4 +277,7 @@ def run_intraday(
         staging.rename(final)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
+    record_trial(repo_root, app_config, contract=contract.model_dump(mode="json"),
+                 config=config.model_dump(mode="json"), costs=chosen.model_dump(), run_id=run_id,
+                 fingerprint=fingerprint, metrics=metrics, periods_per_year=convention.periods_per_year)
     return RunOutcome(run_id, final, main.status, fingerprint, metrics)

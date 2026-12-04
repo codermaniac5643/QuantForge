@@ -1,6 +1,7 @@
 # src/quantforge/backtesting/costs.py
 """
-Trading cost models: none, a percentage of traded value, or per share.
+Trading cost models: none, a percentage of traded value (with or without a flat
+fee on each sale), or per share.
 
 Rates are never built in. The paper's own assumption comes from the contract;
 every other rate comes from a named profile that states where it came from.
@@ -22,13 +23,14 @@ COST_PARAMS: dict[str, tuple[str, ...]] = {
     "none": (),
     "percent": ("rate",),                                      # of traded value
     "per_share": ("per_share", "minimum", "sell_multiplier"),  # per order
+    "percent_plus_sell_fee": ("rate", "sell_fee"),             # fee per sell order, in money
 }
 
 
 class CostModel(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    model: Literal["none", "percent", "per_share"]
+    model: Literal["none", "percent", "per_share", "percent_plus_sell_fee"]
     params: dict[str, float] = Field(default_factory=dict)
 
     @model_validator(mode="after")
@@ -46,8 +48,11 @@ class CostModel(BaseModel):
         if self.model == "none" or not traded.any():
             return np.zeros(len(units))
         size = np.abs(units)
-        if self.model == "percent":
-            return np.where(traded, size * np.where(traded, price, 0.0) * self.params["rate"], 0.0)
+        if self.model in ("percent", "percent_plus_sell_fee"):
+            cost = np.where(traded, size * np.where(traded, price, 0.0) * self.params["rate"], 0.0)
+            if self.model == "percent_plus_sell_fee":
+                cost = cost + np.where(units < 0, self.params["sell_fee"], 0.0)
+            return cost
         commission = np.maximum(size * self.params["per_share"], self.params["minimum"])
         commission = np.where(units < 0, commission * self.params["sell_multiplier"], commission)
         return np.where(traded, commission, 0.0)

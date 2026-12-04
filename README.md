@@ -6,7 +6,7 @@
 
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-required-4169E1?logo=postgresql&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-1218%20passed-2ea44f)
+![Tests](https://img.shields.io/badge/tests-1229%20passed-2ea44f)
 ![Backtest](https://img.shields.io/badge/backtest-deterministic-8A2BE2)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
 
@@ -241,6 +241,7 @@ Every run asks for your costs and shows them **beside** the paper's own assumpti
 | `data nse download` / `status` / `build` | Every NSE stock, day by day; safe to stop and resume |
 | `run` | Backtest a contract |
 | `report` / `compare` | Read a saved run |
+| `research trials` / `evaluate` / `freeze` | Locked final test period, run log, deflated Sharpe, benchmark pass marks |
 
 </details>
 
@@ -252,6 +253,7 @@ Add `--help` to any command for its options.
 - Each run is simulated with the paper's cost assumption and with yours.
 - A test changes future prices and checks that no earlier decision changes.
 - The books are reconciled on every bar.
+- The final test period is locked until a strategy is frozen, and every run is logged ([protocol](docs/spec/BACKTEST_RESEARCH.md)).
 - Data snapshots are hashed, and a run's fingerprint covers its inputs.
 - A run on stand-in data is labelled and never judged against the paper.
 
@@ -289,6 +291,7 @@ docs/                   specs, plans, reviews
 |---|---|
 | Backtest plan and roadmap | [BACKTEST_PHASE_PLAN.md](docs/planning/BACKTEST_PHASE_PLAN.md) |
 | Backtest runs and results | [BACKTEST_RUNS.md](docs/spec/BACKTEST_RUNS.md) |
+| Testing protocol | [BACKTEST_RESEARCH.md](docs/spec/BACKTEST_RESEARCH.md) |
 | Contract format | [BACKTEST_CONTRACT_SCHEMA.md](docs/spec/BACKTEST_CONTRACT_SCHEMA.md) |
 | Engine | [BACKTEST_ENGINE.md](docs/spec/BACKTEST_ENGINE.md) |
 | Data | [BACKTEST_DATA.md](docs/spec/BACKTEST_DATA.md) |

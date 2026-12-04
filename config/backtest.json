@@ -136,9 +136,25 @@
         "us_level_estimate": {
             "model": "percent",
             "params": {
-                "rate": 0.000025
+                "rate": 2.5e-05
             },
             "source": "What-if, 2026-12-04: US-level cost per side for comparison. IBKR tiered $0.0035 a share, half a 1 cent spread and the SEC fee of $20.60 per million on sells, assuming a share near $600 (assumption)."
+        },
+        "india_dhan_delivery": {
+            "model": "percent_plus_sell_fee",
+            "params": {
+                "rate": 0.001612,
+                "sell_fee": 14.75
+            },
+            "source": "Dhan equity delivery, dhan.co/pricing read 2026-12-04: no brokerage, STT 0.1% each side, stamp 0.015% on buys (averaged), NSE 0.0030699%, SEBI and IPFT 0.0001%, GST 18% on exchange and SEBI: 0.1112% per side, plus Rs 14.75 depository charge per sell order. Plus 0.05% slippage per side, an assumption. Chosen by the user's broker and accepted plan."
+        },
+        "india_dhan_delivery_double": {
+            "model": "percent_plus_sell_fee",
+            "params": {
+                "rate": 0.003224,
+                "sell_fee": 29.5
+            },
+            "source": "india_dhan_delivery with every figure doubled, as a stress test."
         }
     },
     "nse_bhavcopy": {
@@ -204,6 +220,40 @@
         "max_bytes": 20000000,
         "instruments": {
             "niftybees": "NSE_EQ|INF204KB14I2"
+        }
+    },
+    "research": {
+        "ledger": "research_log/trials.jsonl",
+        "freezes": "research_log/freezes.jsonl",
+        "protocols": {
+            "india_equity": {
+                "currencies": [
+                    "INR"
+                ],
+                "design": [
+                    "2010-01-01",
+                    "2018-12-31"
+                ],
+                "validation": [
+                    "2019-01-01",
+                    "2022-12-31"
+                ],
+                "final": [
+                    "2023-01-01",
+                    "2026-12-31"
+                ],
+                "benchmark": {
+                    "dataset": "nse_benchmark_indices_20261203",
+                    "series": "nifty_50",
+                    "note": "Nifty 50 price index from Upstox: dividends not included, so the benchmark is understated; the total-return series is not yet obtained."
+                },
+                "max_drawdown_limit": 35,
+                "bootstrap": {
+                    "samples": 2000,
+                    "block_days": 20,
+                    "seed": 7
+                }
+            }
         }
     }
 }

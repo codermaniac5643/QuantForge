@@ -172,3 +172,17 @@ Filled at the decision price, leverage up to 4x:
 Chosen by Claude on the user's delegation. India (Zerodha, intraday, NSE): brokerage Rs 20 or 0.03% per order, whichever is lower; STT 0.025% on sells ([ETF article](https://support.zerodha.com/category/account-opening/resident-individual/ri-charges/articles/stt-etfs)); exchange 0.00307%; SEBI Rs 10 per crore; stamp 0.003% on buys; GST 18% ([charges](https://zerodha.com/charges)). Averaged over a buy and a sell: about 0.019% per side. Slippage about 0.006%: half of a Rs 0.03 spread quoted by [INDmoney](https://www.indmoney.com/blog/mutual-funds/nifty-bees-or-nifty-50-index-fund) (one example; market impact of large orders not modelled). US: [IBKR commissions](https://www.interactivebrokers.com/en/pricing/commissions-home.php) and the [SEC fee](https://www.finra.org/rules-guidance/notices/information-notice-20260317); the share price near 600 dollars is an assumption and the FINRA trading fee is not included.
 
 Not verified: that a broker allows 4x intraday leverage and intraday short selling on this ETF.
+
+## Century sectors under the testing protocol (2026-12-04)
+
+Experiment `century_india_protocol`: the same eight sectors and settings as above, **2012-2022 only**, ₹10,00,000, Dhan delivery costs. A demonstration of the method: the years after 2022 had already been seen, and sector indices cannot be bought.
+
+| | Yearly return | Worst drawdown | Sharpe |
+|---|---|---|---|
+| No costs | 14.30% | 21.7% | 1.10 |
+| Dhan delivery, same-day fill | 9.69% | 25.2% | 0.78 |
+| Dhan delivery, next-day fill | 8.89% | 26.6% | 0.71 |
+| Dhan costs doubled | 4.98% | 29.0% | 0.44 |
+| Nifty 50 price index | 13.44% | 38.4% | 0.83 |
+
+Verdict against the pass marks: drawdown passes; return and Sharpe **fail**; return/drawdown passes narrowly (0.38 against 0.35) and fails with doubled costs. Costs take about 4.6 points a year, because the rule resizes positions daily.

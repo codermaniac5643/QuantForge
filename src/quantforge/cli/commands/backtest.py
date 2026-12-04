@@ -9,6 +9,7 @@ quantforge backtest data indices <group>            index history from Upstox
 quantforge backtest data minutes <instrument>       one-minute bars from Upstox
 quantforge backtest run <contract> --config <file> --costs <profile>
 quantforge backtest report|compare <run_id>
+quantforge backtest research freeze|trials|backfill|evaluate   testing protocol
 """
 
 from __future__ import annotations
@@ -22,6 +23,8 @@ import click
 import httpx
 from sqlalchemy.exc import SQLAlchemyError
 
+from quantforge.backtesting import research
+from quantforge.backtesting.costs import load_cost_profile
 from quantforge.backtesting.data import minutes, nse, upstox
 from quantforge.backtesting.data.checks import Thresholds, check_against_contract, check_data
 from quantforge.backtesting.data.sources import fetch
@@ -472,3 +475,73 @@ def backtest_compare_cmd(run_id: str) -> None:
 
 backtest_group.add_command(contract_group)
 backtest_group.add_command(data_group)
+
+
+@backtest_group.group("research")
+def research_group() -> None:
+    """Testing protocol: locked final period, trial log, how far to trust a result."""
+
+
+@research_group.command("freeze")
+@click.argument("contract_file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--config", "config_file", required=True,
+              type=click.Path(exists=True, dir_okay=False, path_type=Path), help="Experiment file.")
+@click.option("--costs", required=True, help="Cost profile from config/backtest.json.")
+@click.option("--by", "frozen_by", required=True, help="Who is freezing the strategy.")
+def research_freeze_cmd(contract_file: Path, config_file: Path, costs: str, frozen_by: str) -> None:
+    """Freeze rules, settings and costs so the final test may be run, once."""
+    contract, spec, status = _open(contract_file)
+    report = check_contract(contract, spec, status, Path.cwd())
+    if report.state is not ContractState.READY:
+        raise click.ClickException(f"contract is {report.state.value}; only a READY contract can be frozen")
+    try:
+        settings = json.loads(config_file.read_text(encoding="utf-8"))
+        kind = IntradayExperiment if contract.bar == "1min" else ExperimentConfig
+        config = kind(**settings, cost_profile=costs)
+        profile = load_cost_profile(BACKTEST_CONFIG, costs)
+        click.echo("After freezing, the final test period can be run once with exactly these "
+                   "rules, settings and costs.")
+        click.confirm(f"Freeze {contract.contract_id}?", abort=True)
+        record = research.freeze(Path.cwd(), BACKTEST_CONFIG, contract.model_dump(mode="json"),
+                                 config.model_dump(mode="json"), profile.model_dump(), frozen_by)
+    except ValueError as e:
+        raise click.ClickException(str(e)) from e
+    click.echo(f"frozen {record['contract_id']} ({record['freeze_key'][:12]}) by {record['frozen_by']}")
+
+
+@research_group.command("trials")
+def research_trials_cmd() -> None:
+    """Every run logged."""
+    try:
+        block = research.load_research(BACKTEST_CONFIG)
+        trials = research.read_lines(Path(block.ledger)) if block else []
+    except ValueError as e:
+        raise click.ClickException(str(e)) from e
+    for t in trials:
+        click.echo(f"{t['run_id']}  {t['start']}..{t['end']}  {t['cost_profile']}  "
+                   f"return {shown(t['annual_return'], 'annual_return')}  "
+                   f"drawdown {shown(t['max_drawdown'], 'max_drawdown')}  "
+                   f"[{', '.join(t['periods']) or 'no protocol'}]")
+    click.echo(f"{len(trials)} runs")
+
+
+@research_group.command("backfill")
+def research_backfill_cmd() -> None:
+    """Log saved runs made before the log existed."""
+    paths = load_backtest_paths(BACKTEST_CONFIG)
+    try:
+        added = research.backfill(Path.cwd(), BACKTEST_CONFIG, paths.results_dir)
+    except ValueError as e:
+        raise click.ClickException(str(e)) from e
+    click.echo(f"{added} runs added")
+
+
+@research_group.command("evaluate")
+@click.argument("run_id")
+def research_evaluate_cmd(run_id: str) -> None:
+    """Benchmark, pass marks, trial count, deflated Sharpe and re-sampling for a run."""
+    paths = load_backtest_paths(BACKTEST_CONFIG)
+    try:
+        click.echo(research.evaluate(Path.cwd(), BACKTEST_CONFIG, _run_folder(run_id), paths.data_dir))
+    except ValueError as e:
+        raise click.ClickException(str(e)) from e

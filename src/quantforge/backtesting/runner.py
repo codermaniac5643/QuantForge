@@ -29,6 +29,7 @@ from quantforge.backtesting.experiment import (
 )
 from quantforge.backtesting.metrics import Convention, activity, performance, round_trips, yearly_returns
 from quantforge.backtesting.report import FEW_TRADES, compare, write_report
+from quantforge.backtesting.research import guard, record_trial
 from quantforge.backtesting.strategy import ContractStrategy
 
 _OPEN_LISTED = 20
@@ -100,6 +101,8 @@ def run_backtest(
         raise RunError(f"contract is {check.state.value}: {'; '.join(problems)}")
     convention = _convention(app_config, config.metric_convention)
     chosen = load_cost_profile(app_config, config.cost_profile)
+    guard(repo_root, app_config, contract.model_dump(mode="json"), config.model_dump(mode="json"),
+          chosen.model_dump())
     paper = cost_model_from_contract(contract.costs)
     thresholds = Thresholds(**json.loads(app_config.read_text(encoding="utf-8"))["checks"])
     data = assemble(contract, config, paths.data_dir, thresholds)
@@ -184,4 +187,7 @@ def run_backtest(
         folder.rename(final)
     finally:
         shutil.rmtree(paths.results_dir / staging_id, ignore_errors=True)
+    record_trial(repo_root, app_config, contract=contract.model_dump(mode="json"),
+                 config=config.model_dump(mode="json"), costs=chosen.model_dump(), run_id=run_id,
+                 fingerprint=fingerprint, metrics=metrics, periods_per_year=convention.periods_per_year)
     return RunOutcome(run_id, final, main.status, fingerprint, metrics)
