@@ -7,6 +7,8 @@
 
 ---
 
+> **2026-12-04:** the Faber tactical allocation paper was removed from the project at the user's request (the paper is too old). Mentions of it below are history; its files, data and database rows are no longer here.
+
 ## 1. Goal
 
 Run each approved strategy on historical data and show:

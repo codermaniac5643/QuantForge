@@ -214,7 +214,7 @@ def test_a_paper_figure_must_be_one_the_spec_reports(tmp_path):
 
 def test_the_run_command_asks_for_costs_every_time(tmp_path):
     from quantforge.cli.commands.backtest import backtest_group
-    result = CliRunner().invoke(backtest_group, ["run", "backtest_contracts/faber_gtaa.json",
+    result = CliRunner().invoke(backtest_group, ["run", "backtest_contracts/century_industry_trends.json",
                                                  "--config", "config/backtest.json"])
     assert result.exit_code != 0 and "--costs" in result.output
 

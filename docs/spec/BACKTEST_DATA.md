@@ -37,7 +37,6 @@ Nothing is filled unless asked: `forward_fill` has no default limit and returns 
 | `french48_vw_daily` | 48 US industries, daily total returns, 1926 on | Century (the paper's own source) |
 | `french_market_daily` | US market daily total return | Century benchmark |
 | `french_tbill1m_daily` | 1-month bill, daily rate | Century cash and borrowing |
-| `fred_tbill3m_monthly` | 3-month bill, monthly average, discount basis | Faber cash |
 
 ## First check against the paper (snapshot of 2026-12-03, CRSP 202609)
 
@@ -51,10 +50,6 @@ US market, 1926-07 to 2024-03, annualised on 252 days:
 | Maximum drawdown | 84.1% | 84% |
 
 This suggests the paper's conventions (252-day years; no risk-free rate in the Sharpe ratio: with it the figure is 0.45). Confirm them in M24 before relying on them. The data vintage is newer than the paper's, so small differences are expected.
-
-## Faber on ETFs
-
-The user chose (2026-12-03) to test Faber on ETFs instead of the paper's indexes, with daily prices from Yahoo Finance's chart service (unofficial; it may revise or withdraw data). Snapshots `faber_etf_20261203` (adjusted close), `faber_etf_open_20261203`, `faber_etf_low_20261203`. Such a run is a proxy test: it is not a reproduction of the paper's 1973-2012 results.
 
 ## NSE daily files (India)
 

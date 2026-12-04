@@ -1,0 +1,132 @@
+{
+  "contract_schema": 1,
+  "contract_version": 1,
+  "strategy_id": "00000000-0000-0000-0000-000000000001",
+  "paper_id": "00000000-0000-0000-0000-000000000002",
+  "spec_version": 2,
+  "spec_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "variant": "base",
+  "contract_id": "monthly_average_fixture",
+  "title": "Test fixture: monthly moving average, long or cash",
+  "bar": "1mo",
+  "universe": {
+    "assets": [
+      "asset_a",
+      "asset_b",
+      "asset_c",
+      "asset_d",
+      "asset_e"
+    ],
+    "sources": [
+      "spec:universe_1",
+      "spec:port_1"
+    ]
+  },
+  "data": {
+    "fields": [
+      "close"
+    ],
+    "adjustment": "total_return",
+    "sources": [
+      "spec:universe_5"
+    ]
+  },
+  "indicators": {
+    "sma10": {
+      "kind": "sma",
+      "inputs": [
+        "close"
+      ],
+      "params": {
+        "period": 10
+      },
+      "sources": [
+        "spec:entry_1"
+      ]
+    }
+  },
+  "long": {
+    "entry": {
+      "when": {
+        "op": "gt",
+        "args": [
+          "close",
+          "sma10"
+        ]
+      },
+      "sources": [
+        "spec:entry_1"
+      ]
+    },
+    "exit": {
+      "when": {
+        "op": "lt",
+        "args": [
+          "close",
+          "sma10"
+        ]
+      },
+      "sources": [
+        "spec:exit_1"
+      ]
+    }
+  },
+  "fill": {
+    "mode": "signal_close",
+    "sources": [
+      "spec:entry_2",
+      "spec:exit_3"
+    ]
+  },
+  "schedule": {
+    "evaluate": "month_end",
+    "rebalance": "month_end",
+    "sources": [
+      "spec:exit_2",
+      "spec:port_3",
+      "spec:port_4"
+    ]
+  },
+  "sizing": {
+    "kind": "fixed_weight",
+    "params": {
+      "weight": {
+        "percent": 20
+      }
+    },
+    "sources": [
+      "spec:size_1",
+      "spec:port_2"
+    ]
+  },
+  "cash": {
+    "idle_earns": "bill_rate",
+    "sources": [
+      "spec:cash_1"
+    ]
+  },
+  "costs": {
+    "model": "none",
+    "sources": [
+      "spec:cost_1"
+    ]
+  },
+  "ties": [
+    {
+      "case": "entry_exit_equality",
+      "rule": "keep_current_state",
+      "sources": [
+        "decision:fixture#1"
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "fixture#1",
+      "status": "accepted",
+      "recorded_in": "tests/backtesting/fixtures/monthly_average.json",
+      "text": "A choice made for this test fixture.",
+      "decided_by": "test"
+    }
+  ]
+}

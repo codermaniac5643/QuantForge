@@ -250,14 +250,14 @@ def test_imported_price_files_become_one_snapshot(tmp_path):
 
 
 def test_data_must_name_the_contract_assets(tmp_path):
-    faber = load_contract(Path("backtest_contracts/faber_gtaa.json"))
-    names = tuple(faber.universe.assets)
+    monthly = load_contract(Path("tests/backtesting/fixtures/monthly_average.json"))
+    names = tuple(monthly.universe.assets)
     right = stored(tmp_path / "right", frame([[1.0] * 5, [2.0] * 5], columns=names),
                    kind="levels", adjustment="total_return")
-    assert check_against_contract(faber, right.manifest) == []
+    assert check_against_contract(monthly, right.manifest) == []
     wrong = stored(tmp_path / "wrong", frame([[1.0] * 5, [2.0] * 5], columns=("spy",) + names[1:]),
                    kind="levels", adjustment="total_return")
-    assert "us_large_cap" in " ".join(check_against_contract(faber, wrong.manifest))
+    assert "asset_a" in " ".join(check_against_contract(monthly, wrong.manifest))
 
 
 def test_imported_open_and_low_are_adjusted_like_the_close(tmp_path):

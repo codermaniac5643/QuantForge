@@ -2,11 +2,13 @@
 
 **Audience:** an AI agent picking up this project
 **As of:** 2026-12-03
-**State:** extraction tested on real papers; five specs approved; backtest engine not planned or built
+**State:** extraction tested on real papers; four specs approved (Faber since removed); backtest engine not planned or built
 
 Read `AGENTS.md` and `CLAUDE.md` for project rules. Where `CLAUDE.md` disagrees with this file about current state (test counts, call count, pending work), this file is newer.
 
 ---
+
+> **2026-12-04:** the Faber tactical allocation paper was removed from the project at the user's request (the paper is too old). Mentions of it below are history; its files, data and database rows are no longer here.
 
 ## 1. Goal
 
@@ -65,11 +67,10 @@ All are `base` specs in the database (`QUANTFORGE_ENV=production`), approved by 
 | Time Series Momentum (2089463) | `e8927b9f-f2e1-43f5-b134-786e38990716` | v3 `1391d96b-9856-42c2-946a-72a49d6fb615` | Monthly, long and short, futures | `time_series_momentum_review.md` |
 | A Profitable Day Trading Strategy / ORB (4729284) | `8bd00cfc-4a26-4ac3-bcdd-1b372f76a3f5` | v2 `b9ced112-9ac9-435b-9241-7039c49681fd` | Intraday opening range breakout | `orb_stocks_in_play_review.md` |
 | Does Trend Following Still Work on Stocks? (5084316) | `bd050e2f-6058-4fea-a9ba-740bdbad0f7c` | v2 `441c15a9-0dfe-4305-b4c5-4068748800b6` | Daily all-time-high breakout, long only | `trend_following_stocks_review.md` |
-| A Quantitative Approach to Tactical Asset Allocation / Faber (962461) | `74fbf071-08f9-49e5-a14d-cdbc9c72f702` | v2 `4a548239-6c40-4d16-ba56-3b701d63fabb` | Monthly 10-month average, long or cash | `tactical_asset_allocation_review.md` |
 
 Only these five papers are in the library. On 2026-12-03 the five without an approved spec were removed from the database and `research_library/`, including arXiv 2412.14361 (paper `8784b5a1-38ee-4833-a234-1819388e82e8`, spec rejected: `TargetVol` and channel settings not stated) and four whose specs came from `scratch/phase_gate.py`. Backup: `~/Desktop/QuantForge_removed_papers_2026-12-03/` (folders and database rows). Instructions elsewhere that mention paper `8784b5a1` are out of date.
 
-**No default-risk variant has been created yet.** The 2% rule applies to Century, Time Series Momentum, trend following on stocks and Faber. It does not apply to ORB.
+**No default-risk variant has been created yet.** The 2% rule applies to Century, Time Series Momentum, and trend following on stocks. It does not apply to ORB.
 
 ## 5. What testing showed
 
@@ -128,7 +129,6 @@ The approved plan and roadmap is [docs/planning/BACKTEST_PHASE_PLAN.md](planning
 | Time Series Momentum | Size with σ(t−1) although the formulas print σ(t); zero past return stays flat; report gross exposure before choosing a cap; costs per asset class, with and without; test month-end and next-day fills; 2% stop entry price = start of the current long or short run |
 | Trend following on stocks | The paper prints `max(1, 2/W)` for the leverage cap; use `min`. The 2% stop practically never triggers |
 | ORB | Relative volume formula prints day t−1 inside the sum; use the previous 14 days. Needs 5-minute data including delisted stocks. No slippage assumption found |
-| Faber | 2% stop sits 10% below the buy price on a 20% position and will sometimes trigger: report with and without |
 
 The approved base spec keeps formulas as printed. Corrections above are backtest implementation choices.
 

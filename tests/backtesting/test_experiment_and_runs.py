@@ -27,7 +27,7 @@ TEST_DB_URL = "postgresql://postgres:postgres@localhost:5432/quantforge_test"
 def config(**changes):
     data = dict(experiment_id="e1", contract_id="demo", datasets={"a": "d1", "b": "d2"},
                 start="1973-01-01", end="2012-12-31", starting_capital=100000, currency="USD",
-                metric_convention="faber", cost_profile="us_etf", missing_bars="skip",
+                metric_convention="monthly_excess", cost_profile="test_costs", missing_bars="skip",
                 held_without_price="hold", data_fidelity="proxy")
     return ExperimentConfig(**{**data, **changes})
 

@@ -237,10 +237,11 @@ def test_open_questions_and_unsupported_shapes_are_refused():
         run(both, frame([90, 90]))
 
 
-@pytest.mark.parametrize("name", ["faber_gtaa", "century_industry_trends"])
+@pytest.mark.parametrize("name", ["monthly_average", "century_industry_trends"])
 @pytest.mark.parametrize("mode", ["signal_close", "next_close"])
 def test_real_contracts_run_and_never_see_the_future(name, mode):
-    c = load_contract(Path(f"backtest_contracts/{name}.json"))
+    folder = "tests/backtesting/fixtures" if name == "monthly_average" else "backtest_contracts"
+    c = load_contract(Path(folder) / f"{name}.json")
     assets = c.universe.assets or ["x", "y", "z"]
     rng = np.random.default_rng(11)
     values = 100 * np.cumprod(1 + rng.normal(0.0005, 0.03, (240, len(assets))), axis=0)

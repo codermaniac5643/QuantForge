@@ -34,7 +34,7 @@ Every `<...>` is the user's choice or a fact about the run; nothing is filled in
 | `datasets` | One entry for the universe group, or one per fixed asset, plus one per cash rate the contract names |
 | `fill_mode` | Optional; omitted means the contract's timing |
 | `stop_start` | With a trailing stop (signal-close runs are paired with a next-close run) |
-| `rate_conversion` (`simple`, `compound`) | With an annual cash rate, such as `fred_tbill3m_monthly` (Faber). The rate is on a discount basis and is not converted to a yield |
+| `rate_conversion` (`simple`, `compound`) | With an annual cash rate, such as `fred_india_3m` |
 
 ## Cost profiles
 
@@ -73,9 +73,7 @@ The contract's `paper_results` are checked against the spec's reported results. 
 | Name | Returns | Sharpe |
 |---|---|---|
 | `century` | daily, 252 a year | mean return / volatility (inferred: reproduces the paper's own figures) |
-| `faber` | monthly | (compound return - T-bill return of the same period) / volatility |
-
-Faber p.34 labels its Sharpe "5.41%", the 1973-2012 cash rate, but its 2006-2012 figures only fit that period's rate (about 1.56% in the FRED data; 5.43% for 1973-2012).
+| `monthly_excess` | monthly | (compound return - cash return of the same period) / volatility |
 
 ## Stops that sell on touch
 
@@ -97,27 +95,6 @@ Run `century_reproduction_ed78e124c3e8`, experiment `backtest_experiments/centur
 **Not run:** the 2% default-risk variant. Its 2.5% touch level needs daily open and low prices. In the base run the 2% level would typically sit about 70% below the buy price (14,820 purchases; 143 had it within 20%).
 
 Sub-periods, sliced from the same run: from 2005 the no-cost same-day run returned 9.11% with Sharpe 0.71 (paper's section 6 table for the industry portfolio, 2005-2024: 9.1% and 0.71; drawdown 22.5% against 24%); with 0.10% costs 6.51% and 0.53; next-day with costs 6.44% and 0.52. From 2015: 7.93% without costs, 4.37% next-day with costs.
-
-## M25: Faber on ETFs (2026-12-03)
-
-**A stand-in test, not a reproduction:** SPY, EFA, IEF, GSG, VNQ from Yahoo Finance (the user's choice) instead of the paper's indexes, 2007-04 (first month all five have a 10-month average) to 2026-11. Costs 0.10%, `missing_bars=skip`, `held_without_price=hold`. Experiments `backtest_experiments/faber_etf*.json`.
-
-| | Yearly return | Volatility | Sharpe | Worst drawdown |
-|---|---|---|---|---|
-| Timing, month-end fill, no costs | 5.01% | 6.74% | 0.52 | 10.5% |
-| Timing, month-end fill, 0.10% | 4.79% | 6.76% | 0.48 | 10.8% |
-| Timing, next-day fill, 0.10% | 4.02% | 6.81% | 0.36 | 12.2% |
-| With 2% / 2.5% stop, month-end fill, 0.10% | 4.85% | 6.65% | 0.50 | 10.2% |
-| With 2% / 2.5% stop, next-day fill, 0.10% | 4.17% | 6.71% | 0.39 | 11.2% |
-| Buy and hold, same five, rebalanced monthly, 0.10% | 5.12% | 12.70% | 0.28 | 46.6% |
-| SPY bought and held | 10.48% | 15.42% | 0.58 | 50.7% |
-
-The two benchmark rows come from a one-off script using the same engine and convention.
-
-- The stop variant closed 98 positions: 90 by the paper's exit, 6 by the 2.5% emergency level, 2 by exit rule and 2% level together.
-- Cash rate conversion `simple` against `compound`: 4.79% against 4.78%.
-- 2007-04 to 2012-12: timing 3.63% (Sharpe 0.34, drawdown 10.8%) against holding 1.97% (0.07, 46.6%). The paper's 2006-2012 figures are 6.01% against 3.94%, on other data and including 2006.
-- Since 2013: timing 5.27% (0.57, 5.7%), holding 6.44% (0.44, 20.7%), SPY 14.38% (0.89, 23.9%).
 
 ## Century rules on NSE sector indices (2026-12-03)
 
@@ -149,3 +126,23 @@ The two benchmark rows come from a one-off script using the same engine and conv
 - Benchmark rows were computed with a one-off script using the engine's metric function.
 - The indices cannot be bought; fills, tracking error and the cost of the tradable product are not modelled. The sectors were chosen in 2026 with the history known.
 
+
+## Century: further figures against the paper (2026-12-04)
+
+From run `century_reproduction_ed78e124c3e8`, same-day fill, no costs. Computed with one-off scripts; no pass limits were set in advance.
+
+| Figure | Paper | Backtest |
+|---|---|---|
+| Alpha / beta against the market (daily excess returns) | 10.9% / 0.475 | 11.0% / 0.473 |
+| Beta in up / down market years (yearly regression) | 1.16 / 0.31 | 1.18 / 0.31 |
+| Sortino ratio | 1.66 | 1.66 (one of two common formulas) |
+| Winning days / months / years | 59% / 56% / 82% | 58% / 56% / 82% |
+| Worst day (26 Sep 1955) / best day (7 Nov 1940) | -12.0% / 5.4% | -11.8% / 5.0% |
+| Signals | 29,687 | about 29,600 |
+| Trade duration | 52.3 days | 51.6 trading days |
+| Highest 1-year average exposure | 195% | 196% |
+| **Lowest 1-year average exposure** | 18% | 23% |
+| **Worst year** | about -15% | -11.7% (calendar year) |
+| **Average return per trade** | 5.8% | 4.0% price move; 5.3% weighted by starting position size (the paper's formula is not confirmed) |
+
+The three rows in bold are not explained.

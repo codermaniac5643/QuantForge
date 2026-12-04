@@ -140,9 +140,10 @@ def test_every_catalogue_indicator_computes():
         compute_indicator(kind, [PRICES] * cap.inputs, params, CONVENTIONS, "skip")
 
 
-@pytest.mark.parametrize("name", ["faber_gtaa", "century_industry_trends"])
+@pytest.mark.parametrize("name", ["monthly_average", "century_industry_trends"])
 def test_contract_indicators_start_exactly_at_their_warmup(name):
-    contract = load_contract(REPO / "backtest_contracts" / f"{name}.json")
+    folder = "tests/backtesting/fixtures" if name == "monthly_average" else "backtest_contracts"
+    contract = load_contract(REPO / folder / f"{name}.json")
     for case in open_conventions(contract):
         contract.conventions.append(Convention(case=case, rule=CONVENTIONS[case], sources=["decision:t"]))
     report = CheckReport()

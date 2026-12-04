@@ -52,22 +52,6 @@
                 "survivorship": "not_applicable"
             }
         },
-        "fred_tbill3m_monthly": {
-            "parser": "fred_annual_rate",
-            "options": {
-                "series": "TB3MS",
-                "column": "tbill_3m"
-            },
-            "info": {
-                "source": "FRED, Federal Reserve Bank of St. Louis",
-                "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=TB3MS",
-                "description": "3-month Treasury bill, secondary market, monthly average of daily annual rates on a discount basis; dated at the start of each month.",
-                "frequency": "1mo",
-                "kind": "rate",
-                "rate_basis": "annual",
-                "survivorship": "not_applicable"
-            }
-        },
         "fred_india_3m": {
             "parser": "fred_annual_rate",
             "options": {
@@ -114,11 +98,11 @@
                 "max_drawdown": 3.0
             }
         },
-        "faber": {
+        "monthly_excess": {
             "sampling": "monthly",
             "periods_per_year": 12,
             "sharpe": "excess_return_over_volatility",
-            "source": "Faber p.23 measures volatility on monthly returns. Sharpe as (compound return minus the period's T-bill return) over volatility reproduces p.32 and p.34; the 5.41% label on p.34 does not fit that page's own figures."
+            "source": "Monthly returns; Sharpe as (compound return minus the period's cash return) over volatility."
         }
     },
     "cost_profiles": {
