@@ -25,7 +25,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from quantforge.backtesting import research
 from quantforge.backtesting.costs import load_cost_profile
-from quantforge.backtesting.data import minutes, nse, upstox
+from quantforge.backtesting.data import members, minutes, nse, upstox
 from quantforge.backtesting.data.checks import Thresholds, check_against_contract, check_data
 from quantforge.backtesting.data.sources import fetch
 from quantforge.backtesting.data.store import DatasetError, DatasetInfo, list_datasets, load_dataset
@@ -350,7 +350,7 @@ def nse_download_cmd(start: datetime, end: datetime | None) -> None:
     data_dir = load_backtest_paths(BACKTEST_CONFIG).data_dir
     settings, today = _nse_settings(), date.today()
     try:
-        report = nse.download(
+        report = nse.download_until_done(
             data_dir, start.date(), end.date() if end else today - timedelta(days=1),
             settings, nse.http_getter(settings), today, progress=click.echo)
     except DatasetError as e:
@@ -397,6 +397,22 @@ def nse_build_cmd() -> None:
             click.echo(f"  unreadable {day}: {reason}")
     if unreadable:
         sys.exit(1)
+
+
+@nse_group.command("members")
+def nse_members_cmd() -> None:
+    """Index members on each date, from the flag in the built daily files."""
+    data_dir = load_backtest_paths(BACKTEST_CONFIG).data_dir
+    try:
+        target, report = members.build_members(data_dir, **{
+            "series": _config()["nifty50_members"]["series"],
+            "expected": _config()["nifty50_members"]["expected_counts"]})
+    except DatasetError as e:
+        raise click.ClickException(str(e)) from e
+    odd = report["dates_with_unexpected_count"]
+    click.echo(f"saved {target}")
+    click.echo(f"dates {report['dates']}, shares ever members {len(report['symbols_ever_members'])}, "
+               f"changes {len(report['changes'])}, dates with an unexpected count {len(odd)}")
 
 
 @click.group("backtest")

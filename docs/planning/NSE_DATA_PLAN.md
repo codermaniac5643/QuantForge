@@ -56,6 +56,8 @@ On a Mac, `caffeinate -i quantforge backtest data nse download --from 2010-01-01
 | A saved zip is altered or damaged later | Set aside as `.damaged` and downloaded again |
 | The progress record is damaged | Set aside; rebuilt from the saved zips. Only the list of empty dates is lost |
 | Two runs at once | The second is refused |
+| A temporary stop (network down, failed dates, failed write) | Restarts by itself, up to 20 times, waiting longer each time. Not after a refusal, a nearly full disk or Ctrl-C |
+| Less than 5 GB of disk left | The run stops |
 | A day cannot be read during `build` | Listed with the reason; other days are still built. The next build tries again |
 | `build` is run again | Years whose zips have not changed are skipped |
 

@@ -166,7 +166,10 @@
         "max_failed_dates_in_a_row": 5,
         "max_absent_weekdays_in_a_row": 10,
         "recheck_absent_days": 7,
-        "max_bytes": 20000000
+        "max_bytes": 20000000,
+        "min_free_bytes": 5000000000,
+        "max_restarts": 20,
+        "restart_wait_seconds": 60
     },
     "upstox_indices": {
         "url_template": "https://api.upstox.com/v3/historical-candle/{key}/days/1/{end}/{start}",
@@ -255,5 +258,15 @@
                 }
             }
         }
+    },
+    "nifty50_members": {
+        "series": [
+            "EQ",
+            "BE"
+        ],
+        "expected_counts": [
+            50,
+            51
+        ]
     }
 }

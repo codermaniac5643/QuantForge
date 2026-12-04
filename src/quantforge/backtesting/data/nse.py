@@ -23,6 +23,7 @@ import io
 import json
 import os
 import re
+import shutil
 import time
 import zipfile
 from collections.abc import Callable, Iterator
@@ -42,14 +43,14 @@ _PRICE_COLUMNS = {
     "MKT": "mkt", "SERIES": "series", "SYMBOL": "symbol", "SECURITY": "security",
     "PREV_CL_PR": "prev_close", "OPEN_PRICE": "open", "HIGH_PRICE": "high",
     "LOW_PRICE": "low", "CLOSE_PRICE": "close", "NET_TRDVAL": "value",
-    "NET_TRDQTY": "volume", "TRADES": "trades",
+    "NET_TRDQTY": "volume", "TRADES": "trades", "IND_SEC": "index_flag",
 }
 _PRICE_NUMBERS = ["prev_close", "open", "high", "low", "close", "value", "volume", "trades"]
 _ACTION_COLUMNS = {
     "SERIES": "series", "SYMBOL": "symbol", "SECURITY": "security",
     "RECORD_DT": "record_date", "EX_DT": "ex_date", "PURPOSE": "purpose",
 }
-_PARSER_VERSION = "2"           # change when parsing changes, so years are rebuilt
+_PARSER_VERSION = "3"           # change when parsing changes, so years are rebuilt
 _DATE_FORMATS = ("%d/%m/%Y", "%Y-%m-%d")   # older files, newer files
 _STEM = re.compile(r"^(pd|bc)(\d{6}|\d{8})\.csv$", re.IGNORECASE)
 
@@ -67,6 +68,10 @@ class NseSettings:
     max_absent_weekdays_in_a_row: int  # then the run stops: the address looks wrong
     recheck_absent_days: int           # a recent missing file may not be published yet
     max_bytes: int
+    # fail-safes for long unattended runs; off unless configured
+    min_free_bytes: int = 0            # stop before the disk gets fuller than this
+    max_restarts: int = 0              # automatic restarts after a temporary stop
+    restart_wait_seconds: float = 0    # multiplied by the restart number
 
 
 @dataclass
@@ -77,6 +82,7 @@ class DownloadReport:
     failed: dict[str, str] = field(default_factory=dict)
     stopped: str | None = None         # why the run ended early
     last_date: str | None = None
+    retryable: bool = False            # would simply trying again later help?
 
     @property
     def complete(self) -> bool:
@@ -260,6 +266,9 @@ def download(
                     failed_in_a_row = absent_in_a_row = 0
                 elif key in checkpoint["absent"]:
                     report.absent += 1
+                elif shutil.disk_usage(root(data_dir)).free < settings.min_free_bytes:
+                    report.stopped = f"less than {settings.min_free_bytes / 1e9:.1f} GB of disk space left"
+                    break
                 else:
                     try:
                         body = _fetch_day(day, settings, get, sleep)
@@ -287,6 +296,7 @@ def download(
                             progress(f"{key} saved")
                     _save_checkpoint(data_dir, checkpoint)
                     if failed_in_a_row >= settings.max_failed_dates_in_a_row:
+                        report.retryable = True
                         report.stopped = (f"{failed_in_a_row} dates in a row failed; "
                                           "check the connection or whether the server is blocking")
                         break
@@ -307,6 +317,40 @@ def download(
             report.stopped = "stopped by you"
         finally:
             _save_checkpoint(data_dir, checkpoint)
+    if report.failed and report.stopped is None:
+        report.retryable = True
+    return report
+
+
+def download_until_done(
+    data_dir: Path, start: date, end: date, settings: NseSettings, get: Getter,
+    today: date, sleep: Callable[[float], None] = time.sleep,
+    progress: Callable[[str], None] = lambda message: None,
+) -> DownloadReport:
+    """
+    `download`, started again after a temporary problem (network down, failed
+    dates, a failed write), waiting longer each time. It does not restart when
+    the server refuses, the disk is nearly full, the address looks wrong or you
+    stop it.
+    """
+    saved = 0
+    for restart in range(settings.max_restarts + 1):
+        try:
+            report = download(data_dir, start, end, settings, get, today, sleep, progress)
+        except OSError as error:
+            report = DownloadReport(stopped=f"could not read or write: {error}", retryable=True)
+        saved += report.downloaded
+        report.downloaded = saved
+        if report.complete or not report.retryable or restart == settings.max_restarts:
+            return report
+        wait = settings.restart_wait_seconds * (restart + 1)
+        progress(f"restart {restart + 1} of {settings.max_restarts} in {wait:.0f}s "
+                 f"({report.stopped or f'{len(report.failed)} dates failed'})")
+        try:
+            sleep(wait)
+        except KeyboardInterrupt:
+            report.stopped, report.retryable = "stopped by you", False
+            return report
     return report
 
 

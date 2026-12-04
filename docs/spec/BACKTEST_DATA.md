@@ -104,6 +104,10 @@ Writes `market_data/minute/<name>_<date>/` (`data.parquet` in long form, `manife
 | No volume | 6 bars |
 | Against the Nifty index | Daily return correlation 0.96; 5 days differ by more than 1% |
 
+## Nifty 50 membership by date
+
+`quantforge backtest data nse members` (after `nse build`) lists the shares flagged `IND_SEC = Y` in each day's price file. The files do not document the flag. Checked 2026-12-04: it matches NSE's current Nifty 50 list exactly on 30 November 2026; samples from 2010 to 2026 hold 50 shares (51 in mid-2016 and early 2017, with Tata Motors DVR); **5 January 2024 holds 49**, with LTIM unflagged. Dates with a count other than 50 or 51 are listed, never repaired.
+
 ## Not covered yet
 
 exchange holiday calendars (needed from M29 and M30), futures, single stocks, FX, inflation.

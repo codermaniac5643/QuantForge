@@ -147,3 +147,42 @@ def test_build_reports_a_day_it_cannot_read(tmp_path, changes, message):
     get(tmp_path, server)
     result = nse.build(tmp_path, SETTINGS.max_bytes)["2026"]
     assert result["days"] == 4 and message in result["unreadable"]["2026-01-06"]
+
+
+def supervised(tmp_path, server, **changes):
+    waits = []
+    settings = nse.NseSettings(**{**SETTINGS.__dict__, "max_restarts": 3, "restart_wait_seconds": 10, **changes})
+    report = nse.download_until_done(tmp_path, date(2026, 1, 5), date(2026, 1, 11), settings, server,
+                                     TODAY, sleep=waits.append)
+    return report, [w for w in waits if w >= 10]
+
+
+def test_a_temporary_outage_is_ridden_out_by_restarting(tmp_path):
+    class Flaky(Server):
+        def __call__(self, url):
+            if len(self.asked) < 6:                    # down for the first three dates
+                self.asked.append(None)
+                raise ConnectionError("down")
+            return super().__call__(url)
+
+    report, waits = supervised(tmp_path, Flaky())
+    assert report.complete and report.downloaded == 5 and waits == [10]
+
+
+def test_restarts_are_limited(tmp_path):
+    server = Server()
+    server.override = {date(2026, 1, d): ConnectionError("down") for d in range(5, 12)}
+    report, waits = supervised(tmp_path, server)
+    assert not report.complete and waits == [10, 20, 30]
+
+
+@pytest.mark.parametrize("changes, override, reason", [
+    ({}, (403, b""), "refused"),
+    ({"min_free_bytes": 10 ** 18}, None, "disk space"),
+])
+def test_no_restart_when_refused_or_the_disk_is_full(tmp_path, changes, override, reason):
+    server = Server()
+    if override:
+        server.override = {date(2026, 1, 5): override}
+    report, waits = supervised(tmp_path, server, **changes)
+    assert reason in report.stopped and waits == []
