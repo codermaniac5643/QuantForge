@@ -35,7 +35,7 @@ A run that reaches the final period is refused unless the same contract, setting
 | Deflated Sharpe | Bailey and Lopez de Prado (2014): chance the edge **over zero** exceeds what the best of that many tries shows by luck. Not over the benchmark, and without the cash rate |
 | Re-sampling | Block bootstrap of daily returns: 5th, 50th, 95th percentile of return and drawdown |
 
-**The benchmark is the Nifty 50 price index** (dividends left out), so it is understated. The total-return series is still needed.
+**The benchmark is the Nifty 50 total returns index** (dividends reinvested), from 2026-12-04. Sector price indices used by the Century example still leave dividends out, which counts against the strategy in that comparison.
 
 Not built: sensitivity to nearby settings, walk-forward.
 

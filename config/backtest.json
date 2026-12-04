@@ -246,9 +246,9 @@
                     "2026-12-31"
                 ],
                 "benchmark": {
-                    "dataset": "nse_benchmark_indices_20261203",
+                    "dataset": "nifty_50_total_return_20261204",
                     "series": "nifty_50",
-                    "note": "Nifty 50 price index from Upstox: dividends not included, so the benchmark is understated; the total-return series is not yet obtained."
+                    "note": "Nifty 50 total returns index from NSE Indices (dividends reinvested)."
                 },
                 "max_drawdown_limit": 35,
                 "bootstrap": {
@@ -268,5 +268,17 @@
             50,
             51
         ]
+    },
+    "niftyindices_tri": {
+        "url": "https://www.niftyindices.com/BackPage/getTotalReturnIndexString",
+        "start": "2010-01-01",
+        "delay_seconds": 1.5,
+        "timeout_seconds": 60,
+        "attempts": 3,
+        "retry_wait_seconds": 10,
+        "max_bytes": 5000000,
+        "indices": {
+            "nifty_50": "Nifty 50"
+        }
     }
 }

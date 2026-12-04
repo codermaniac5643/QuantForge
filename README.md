@@ -6,7 +6,7 @@
 
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-required-4169E1?logo=postgresql&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-1236%20passed-2ea44f)
+![Tests](https://img.shields.io/badge/tests-1244%20passed-2ea44f)
 ![Backtest](https://img.shields.io/badge/backtest-deterministic-8A2BE2)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
 
@@ -237,6 +237,7 @@ Every run asks for your costs and shows them **beside** the paper's own assumpti
 | `data import` | Load your own CSV prices |
 | `data list` / `check` | See and verify stored snapshots |
 | `data indices <group>` | NSE index history from Upstox |
+| `data total-return <index>` | Total-return index history from NSE Indices |
 | `data minutes <instrument>` | One-minute bars from Upstox; safe to stop and resume |
 | `data nse download` / `status` / `build` | Every NSE stock, day by day; safe to stop and resume |
 | `run` | Backtest a contract |

@@ -25,7 +25,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from quantforge.backtesting import research
 from quantforge.backtesting.costs import load_cost_profile
-from quantforge.backtesting.data import members, minutes, nse, upstox
+from quantforge.backtesting.data import members, minutes, niftyindices, nse, upstox
 from quantforge.backtesting.data.checks import Thresholds, check_against_contract, check_data
 from quantforge.backtesting.data.sources import fetch
 from quantforge.backtesting.data.store import DatasetError, DatasetInfo, list_datasets, load_dataset
@@ -305,6 +305,22 @@ def data_indices_cmd(group: str, end: datetime | None) -> None:
     report = paths.data_dir / "upstox" / f"{manifests[0].dataset_id}_quality.json"
     report.write_text(json.dumps(problems, indent=1), encoding="utf-8")
     click.echo(f"counts saved to {report}")
+
+
+@data_group.command("total-return")
+@click.argument("index")
+@click.option("--to", "end", type=click.DateTime(["%Y-%m-%d"]), help="Defaults to yesterday.")
+def data_total_return_cmd(index: str, end: datetime | None) -> None:
+    """Fetch a configured total-return index from NSE Indices. Safe to run again."""
+    paths, settings = load_backtest_paths(BACKTEST_CONFIG), _config()["niftyindices_tri"]
+    try:
+        manifest = niftyindices.fetch_total_return(
+            index, settings, paths.data_dir, end.date() if end else date.today() - timedelta(days=1),
+            niftyindices.http_poster(settings["timeout_seconds"], settings["max_bytes"]),
+            progress=click.echo)
+    except DatasetError as e:
+        raise click.ClickException(str(e)) from e
+    click.echo(f"{manifest.dataset_id}: {manifest.rows} days, {manifest.start} to {manifest.end}")
 
 
 @data_group.command("minutes")

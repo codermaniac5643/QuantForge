@@ -183,6 +183,6 @@ Experiment `century_india_protocol`: the same eight sectors and settings as abov
 | Dhan delivery, same-day fill | 9.69% | 25.2% | 0.78 |
 | Dhan delivery, next-day fill | 8.89% | 26.6% | 0.71 |
 | Dhan costs doubled | 4.98% | 29.0% | 0.44 |
-| Nifty 50 price index | 13.44% | 38.4% | 0.83 |
+| Nifty 50 total return | 14.88% | 38.3% | 0.90 |
 
-Verdict against the pass marks: drawdown passes; return and Sharpe **fail**; return/drawdown passes narrowly (0.38 against 0.35) and fails with doubled costs. Costs take about 4.6 points a year, because the rule resizes positions daily.
+Verdict against the pass marks (total-return benchmark, from 2026-12-04): drawdown passes; return, Sharpe and return/drawdown (0.38 against 0.39) **fail**. The sector indices leave dividends out and the benchmark includes them. Costs take about 4.6 points a year, because the rule resizes positions daily.
