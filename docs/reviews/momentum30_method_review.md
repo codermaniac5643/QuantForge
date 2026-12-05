@@ -75,10 +75,10 @@ M is the rebalance month. Prices are those of the last trading day of the month 
 | Item | State |
 |---|---|
 | Price tables and adjusted prices for all years | Done for 2010-2026; adjusted prices cover Nifty 50 members, the wider 200 not yet |
-| Top-200 universe by date | Tried in a one-off script |
+| Top-200 universe by date | Built (`backtesting/ranking.py`) |
 | F&O list by date | Done: the 33 review dates, June 2010 to June 2026 (`data nse fno`) |
-| Ranking engine: changing universe, half-yearly review, buffer, capped weights | Not built |
-| Score indicators (6 and 12-month return over volatility, Z score) | Not built |
+| Ranking engine: changing universe, half-yearly review, buffer, capped weights | Built; picks checked on 24 reviews, June 2011 to December 2022. Run 2011-2022 on 2026-12-05: [results](../spec/BACKTEST_RUNS.md), two of four pass marks failed |
+| Score indicators (6 and 12-month return over volatility, Z score) | Built |
 | Comparison with the official index | Benchmark data fetched; official price-index history still needed for a like-for-like check |
 
 ## 9. Honesty notes for the interview

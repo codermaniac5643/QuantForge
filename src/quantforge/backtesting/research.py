@@ -293,8 +293,10 @@ def evaluate(repo_root: Path, app_config: Path, folder: Path, data_dir: Path) ->
     convention = Convention.model_validate(stored["settings"]["metric_convention"])
     capital = float(config["starting_capital"])
     equity = _equity(folder, metrics["main"])
-    data = load_dataset(data_dir, protocol.benchmark.dataset)
-    level = data.frame[protocol.benchmark.series].dropna()
+    # a run may name its own benchmark; it is then part of what gets frozen
+    benchmark = Benchmark.model_validate(config["benchmark"]) if config.get("benchmark") else protocol.benchmark
+    data = load_dataset(data_dir, benchmark.dataset)
+    level = data.frame[benchmark.series].dropna()
     aligned = level.reindex(equity.index.union(level.index)).sort_index().ffill().reindex(equity.index)
     if aligned.isna().any():
         raise ResearchError("the benchmark does not cover the run's dates")
@@ -311,10 +313,10 @@ def evaluate(repo_root: Path, app_config: Path, folder: Path, data_dir: Path) ->
              f"Run {folder.name}, protocol {name}, {config['start']} to {config['end']}, "
              f"costs {config['cost_profile']}, case {metrics['main']}", "",
              f"Periods used: {', '.join(protocol.touched(date.fromisoformat(config['start']), date.fromisoformat(config['end']))) or 'none'}",
-             "", "## Against the benchmark", "", f"| | Strategy | {protocol.benchmark.series} |", "|---|---|---|"]
+             "", "## Against the benchmark", "", f"| | Strategy | {benchmark.series} |", "|---|---|---|"]
     lines += [f"| {label} | {_shown(ours[key], key)} | {_shown(theirs[key], key)} |" for label, key in rows]
     lines += [f"| Return / drawdown | {_shown(ratio(ours), 'ratio')} | {_shown(ratio(theirs), 'ratio')} |",
-              "", f"Benchmark: {protocol.benchmark.note}", "", "## Pass marks", ""]
+              "", f"Benchmark: {benchmark.note}", "", "## Pass marks", ""]
 
     def mark(passed: bool) -> str:
         return "PASS" if passed else "FAIL"

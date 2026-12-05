@@ -1,0 +1,32 @@
+{
+    "contract_id": "momentum30_rebuild",
+    "strategy_id": "nifty200_momentum_30_rebuild",
+    "variant": "stand_ins",
+    "title": "Momentum 30 rebuild on the 200 most traded NSE stocks",
+    "spec_id": "a8443b07-e39a-48f6-b5d5-4ebffa3e2704",
+    "sources": [
+        "NSE Indices methodology, November 2026 edition, pages 194-197: score, buffer, half-yearly review",
+        "docs/reviews/momentum30_method_review.md: stand-ins A to G, accepted by the owner 2026-12-05",
+        "Universe: 200 most traded stocks over six months, owner's decision 2026-12-05",
+        "Agent's suggestion, accepted by the owner 2026-12-05: both six-month traded-value windows end on the score date",
+        "Agent's suggestion, accepted by the owner 2026-12-05: funds are recognised by their security name"
+    ],
+    "universe": {
+        "most_traded": 200,
+        "window_months": 6,
+        "series": ["EQ", "BE"],
+        "exclude_names": "\\bETF\\b|BEES|\\bETS\\b|\\bMF\\b|MUTUAL FUND|ETF-|-ETF"
+    },
+    "eligibility": {"listed_months": 12, "months_after_break": 12, "require_futures": true},
+    "score": {
+        "horizons": [{"months": 12, "weight": 0.5}, {"months": 6, "weight": 0.5}],
+        "volatility_months": 12,
+        "periods_per_year": 252
+    },
+    "selection": {"count": 30, "always_in_rank": 15, "keep_until_rank": 45},
+    "weighting": [
+        {"method": "score_times_traded_value", "cap": 0.05},
+        {"method": "equal", "cap": 0.05}
+    ],
+    "schedule": {"trade_months": [6, 12]}
+}

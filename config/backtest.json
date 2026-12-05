@@ -87,6 +87,12 @@
         }
     },
     "metric_conventions": {
+        "daily_equity": {
+            "sampling": "daily",
+            "periods_per_year": 252,
+            "sharpe": "mean_over_volatility",
+            "source": "Daily closing equity; Sharpe without a cash rate. Used for strategies with no paper figures to match."
+        },
         "century": {
             "sampling": "daily",
             "periods_per_year": 252,

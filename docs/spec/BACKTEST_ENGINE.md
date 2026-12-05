@@ -96,3 +96,23 @@ The engine runs on whatever bars it is given. A monthly strategy run on daily pr
 |---|---|
 | US market bought once and held, 1926-07 to 2024-03 | Engine equity equals direct compounding of the returns; 9.64% a year, 17.12% volatility, 84.1% maximum drawdown |
 | 48 industries rebalanced daily with borrowing and costs (a speed test, not a strategy) | 25,710 bars, 1.18 million trades, about 3 seconds; books reconciled on every bar |
+
+## Ranking strategies (changing stock list)
+
+```bash
+quantforge backtest rank check backtest_rankings/momentum30_rebuild.json --config backtest_experiments/momentum30_rebuild.json
+quantforge backtest rank run   backtest_rankings/momentum30_rebuild.json --config backtest_experiments/momentum30_rebuild.json --costs <profile>
+```
+
+`check` shows what each review picks and computes no performance. `run` simulates each weighting with the chosen costs and with none, keeps to the testing protocol and logs the trial.
+
+| Part | File |
+|---|---|
+| Rules (universe, eligibility, score, buffer, weights, review months) | `backtest_rankings/*.json` |
+| Universe, scores, selection, weights | `backtesting/ranking.py` |
+| Daily portfolio: whole shares, price-limit locks, demergers, delistings | `backtesting/portfolio.py` |
+| Data loading, run folder, report | `backtesting/ranking_run.py` |
+
+Limits: price only (no dividends); idle cash earns nothing; the rules file cites a spec but is not checked against it as a contract is; large price moves with no known cause in held shares are listed in the report, not repaired.
+
+First check, 2026-12-05: 24 reviews, 504 shares ever among the 200 most traded, 132 to 179 eligible per review. In that set 364 moves over 20% have no known cause and 14 notices could not be read.

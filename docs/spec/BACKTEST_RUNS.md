@@ -272,3 +272,22 @@ Same indices, no costs, fees or taxes. ₹10 lakh at the last close of 2018.
 | Nifty Alpha Low-Volatility 30 | 11.66% | 31.0% | 0.70 | 0.38 | ₹15.4 lakh | 1 |
 
 Alpha Low-Volatility 30, the best in 2010-2018, was the weakest here. The 2023-2026 final period has not been looked at for these indices.
+
+## Momentum 30 rebuild, June 2011 to December 2022 (run 2026-12-05)
+
+Our rebuild of the Nifty200 Momentum 30 rules on the 200 most traded stocks ([rules and stand-ins](../reviews/momentum30_method_review.md)). Starting capital ₹10,00,000. Price only: no dividends. Idle cash earns nothing. 2023 onwards has not been run.
+
+| | Yearly return | Worst drawdown | Sharpe | ₹10 lakh became |
+|---|---|---|---|---|
+| Rebuild, Dhan costs | 13.90% | 35.62% | 0.77 | ₹43.6 lakh |
+| Rebuild, doubled Dhan costs | 13.43% | 35.72% | 0.75 | ₹41.6 lakh |
+| Rebuild, no costs | 14.33% | 35.69% | 0.79 | ₹45.5 lakh |
+| Rebuild with equal weights, Dhan costs | 14.12% | 35.83% | 0.78 | ₹44.5 lakh |
+| Nifty 200 with dividends | 12.61% | 38.03% | 0.78 | ₹38.3 lakh |
+| Official Momentum 30 with dividends, no costs | 19.44% | 33.96% | 1.06 | ₹74.5 lakh |
+
+**Pass marks against Nifty 200 (Dhan costs, normal and doubled):** return PASS, return / drawdown PASS, drawdown within 35% FAIL, Sharpe above benchmark FAIL.
+
+**Closeness to the official index:** daily returns correlate 0.969 (mark: above 0.90, met). Yearly returns differ by more than 3 points in 2012, 2013, 2014, 2016 and 2017 (largest: 2014, 23.1% against 49.6%), so that mark is not met. The comparison is against the total-return index; the official price-only history has not been fetched.
+
+Runs `momentum30_rebuild_2011_2022_759cc3b5b221` and `..._6045e3d63485`. Their lists of unexplained moves wrongly include dates after 2022 (fixed afterwards; no figure is affected).

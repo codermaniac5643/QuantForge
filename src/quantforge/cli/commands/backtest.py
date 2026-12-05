@@ -26,6 +26,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from quantforge.backtesting import research
 from quantforge.backtesting.costs import load_cost_profile
+from quantforge.backtesting import ranking, ranking_run
 from quantforge.backtesting.data import adjust, fno, members, minutes, niftyindices, nse, upstox
 from quantforge.backtesting.data.checks import Thresholds, check_against_contract, check_data
 from quantforge.backtesting.data.sources import fetch
@@ -485,6 +486,57 @@ def nse_adjust_cmd() -> None:
 @click.group("backtest")
 def backtest_group() -> None:
     """Backtest commands."""
+
+
+def _ranking(rules_file: Path, config_file: Path, costs: str):
+    try:
+        rules = ranking.RankingRules.model_validate_json(rules_file.read_text(encoding="utf-8"))
+        settings = json.loads(config_file.read_text(encoding="utf-8"))
+        return rules, ranking_run.RankingExperiment.model_validate({**settings, "cost_profile": costs})
+    except ValueError as e:
+        raise click.ClickException(str(e)) from e
+
+
+@backtest_group.group("rank")
+def rank_group() -> None:
+    """Ranking strategies over a changing stock list."""
+
+
+@rank_group.command("check")
+@click.argument("rules_file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--config", "config_file", required=True,
+              type=click.Path(exists=True, dir_okay=False, path_type=Path))
+def rank_check_cmd(rules_file: Path, config_file: Path) -> None:
+    """Show what each review would pick. No performance is computed."""
+    rules, config = _ranking(rules_file, config_file, "not_used")
+    data_dir = load_backtest_paths(BACKTEST_CONFIG).data_dir
+    try:
+        prepared = ranking_run.prepare(
+            rules, config, data_dir, adjust.AdjustSettings(**_config()["nse_adjust"]), click.echo)
+    except (DatasetError, ValueError) as e:
+        raise click.ClickException(str(e)) from e
+    target = nse.root(data_dir) / "adjusted" / f"{rules.contract_id}_picks.json"
+    target.write_text(json.dumps(prepared.picks, indent=1), encoding="utf-8")
+    click.echo(f"\npicks saved to {target}")
+    for key in ("applied", "applied_unconfirmable", "breaks", "not_confirmed", "unread", "unexplained_moves"):
+        click.echo(f"  {key.replace('_', ' ')}: {len(prepared.adjustments[key])}")
+
+
+@rank_group.command("run")
+@click.argument("rules_file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--config", "config_file", required=True,
+              type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--costs", required=True, help="Cost profile from config/backtest.json. Asked every run.")
+def rank_run_cmd(rules_file: Path, config_file: Path, costs: str) -> None:
+    """Simulate a ranking strategy with your costs and with none."""
+    rules, config = _ranking(rules_file, config_file, costs)
+    try:
+        run_id, folder, metrics = ranking_run.run(
+            rules, config, repo_root=Path.cwd(), paths=load_backtest_paths(BACKTEST_CONFIG),
+            app_config=BACKTEST_CONFIG, progress=click.echo)
+    except (DatasetError, ValueError) as e:
+        raise click.ClickException(str(e)) from e
+    click.echo(f"\n{(folder / 'report.md').read_text(encoding='utf-8')}\nsaved {folder}")
 
 
 @backtest_group.command("run")

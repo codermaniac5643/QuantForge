@@ -30,8 +30,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from quantforge.backtesting.data.nse import _write_atomic, root
 from quantforge.backtesting.data.store import DatasetError
 
-_SPLIT = re.compile(r"SPL[A-Z]*[^0-9]{0,12}?R[SE]\.?\s*(\d+(?:\.\d+)?)\s*(?:/-)?\s*TO\s*R[SE]\.?\s*(\d+(?:\.\d+)?)")
-_BONUS = re.compile(r"\bBON(?:US)?\s*(\d+)\s*:\s*(\d+)")
+_SPLIT = re.compile(r"SPL[A-Z]*[^0-9]{0,12}?R[SE]\.?\s*(\d+(?:\.\d+)?)\s*(?:/-)?\s*TO\s*(?:R[SE]\.?)?\s*(\d+(?:\.\d+)?)")
+_BONUS = re.compile(r"\bBON(?:US)?\s*-?\s*(\d+)\s*:\s*(\d+)")
 _RIGHTS = re.compile(r"\bR(?:IGHTS?|GHTS?|HTS?)\s*:?\s*(\d+)\s*:\s*(\d+)(?:.*?(?:PREM[A-Z]*|PRM|PERM)\s*@?\s*R[SE]\.?\s*(\d+(?:\.\d+)?))?")
 _BREAK = re.compile(r"DE-?MERGER|SCHEME|SCHM|SCH OF|SCH ?AGMT|AMALG|AMLGM|ARRANGEMENT|CAPITAL RED")
 _HINT = re.compile(r"\bBON(?!D)|BONUS|SPLIT|SPLT|FVSPL|FV SPL|\bRIGHTS?\b|\bRGHTS\b|CONSOL")
@@ -256,14 +256,18 @@ def compare_returns(ours: pd.Series, reference: pd.Series, limit: float) -> list
 
 def build_adjusted(
     data_dir: Path, settings: AdjustSettings, symbol_changes: bytes, securities: bytes | None = None,
+    chosen: set[str] | None = None, name: str = "members",
 ) -> tuple[Path, dict]:
-    """Every share that was ever flagged as a member, under today's symbol."""
+    """
+    The `chosen` shares (today's symbols), or every share that was ever flagged as
+    an index member, saved as adjusted/<name>.parquet.
+    """
     daily = sorted((root(data_dir) / "daily").glob("*.parquet"))
     if not daily:
         raise DatasetError("no daily price tables: run `data nse build` first")
     changes = parse_symbol_changes(symbol_changes)
-    members: set[str] = set()
-    for path in daily:
+    members: set[str] = set(chosen or ())
+    for path in daily if chosen is None else []:
         prices = pd.read_parquet(path)
         if "index_flag" not in prices.columns:
             raise DatasetError("the price tables hold no index flag: run `data nse build` again")
@@ -288,9 +292,10 @@ def build_adjusted(
                            pd.concat(notice_parts, ignore_index=True), settings,
                            parse_face_values(securities) if securities else None)
     report["members"] = sorted(members)
-    target = root(data_dir) / "adjusted" / "members.parquet"
+    target = root(data_dir) / "adjusted" / f"{name}.parquet"
     buffer = io.BytesIO()
     table.to_parquet(buffer, index=False)
     _write_atomic(target, buffer.getvalue())
-    _write_atomic(target.with_name("report.json"), json.dumps(report, indent=1).encode("utf-8"))
+    notes = "report.json" if name == "members" else f"{name}_report.json"
+    _write_atomic(target.with_name(notes), json.dumps(report, indent=1).encode("utf-8"))
     return target, report
