@@ -539,6 +539,27 @@ def rank_run_cmd(rules_file: Path, config_file: Path, costs: str) -> None:
     click.echo(f"\n{(folder / 'report.md').read_text(encoding='utf-8')}\nsaved {folder}")
 
 
+@rank_group.command("freeze")
+@click.argument("rules_file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--config", "config_file", required=True,
+              type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--costs", required=True, help="Cost profile from config/backtest.json.")
+@click.option("--by", "frozen_by", required=True, help="Who is freezing the strategy.")
+def rank_freeze_cmd(rules_file: Path, config_file: Path, costs: str, frozen_by: str) -> None:
+    """Freeze a ranking strategy so its final test may be run, once."""
+    rules, config = _ranking(rules_file, config_file, costs)
+    try:
+        profile = load_cost_profile(BACKTEST_CONFIG, costs)
+        click.echo("After freezing, the final test period can be run once with exactly these "
+                   "rules, settings and costs.")
+        click.confirm(f"Freeze {rules.contract_id}?", abort=True)
+        record = research.freeze(Path.cwd(), BACKTEST_CONFIG, rules.model_dump(mode="json"),
+                                 config.model_dump(mode="json"), profile.model_dump(), frozen_by)
+    except ValueError as e:
+        raise click.ClickException(str(e)) from e
+    click.echo(f"frozen {record['contract_id']} ({record['freeze_key'][:12]}) by {record['frozen_by']}")
+
+
 @backtest_group.command("run")
 @click.argument("contract_file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option("--config", "config_file", required=True,

@@ -291,3 +291,36 @@ Our rebuild of the Nifty200 Momentum 30 rules on the 200 most traded stocks ([ru
 **Closeness to the official index:** daily returns correlate 0.969 (mark: above 0.90, met). Yearly returns differ by more than 3 points in 2012, 2013, 2014, 2016 and 2017 (largest: 2014, 23.1% against 49.6%), so that mark is not met. The comparison is against the total-return index; the official price-only history has not been fetched.
 
 Runs `momentum30_rebuild_2011_2022_759cc3b5b221` and `..._6045e3d63485`. Their lists of unexplained moves wrongly include dates after 2022 (fixed afterwards; no figure is affected).
+
+## Final period, 2023 to December 2026: set out before running (2026-12-05)
+
+Owner's instruction: run it, with costs chosen by the agent. Costs: `india_dhan_delivery`, and `india_dhan_delivery_double` as a stress test. Both strategies run continuously from their earlier start date, so holdings carry into 2023; the verdict is on the figures from the end of 2022 to the last day.
+
+| Strategy | Experiment | Benchmark | Is 2023-2026 unseen? |
+|---|---|---|---|
+| Momentum 30 rebuild | `momentum30_rebuild_final` | Nifty 200 with dividends | Yes. Only data checks and a few single-day price moves in held shares had been seen |
+| Sector breakout (Century, India) | `century_india_final` | Nifty 50 with dividends | **No.** It was run over 2012 to October 2026 at 0.10% costs before the testing protocol |
+
+Pass marks, on the 2023-2026 figures: worst drawdown within 35%; yearly return, Sharpe ratio and return / drawdown each above the benchmark. Nothing is changed and rerun after seeing them.
+
+## Final period results (run 2026-12-05)
+
+₹10,00,000 at the end of 2022. Momentum runs to 4 December 2026. The sector breakout runs to 30 October 2026: the first attempt stopped, showing no figures, because the interest-rate data has nothing after October, so its end date was moved to 31 October (a freeze does not fix dates).
+
+| | Yearly return | Worst drawdown | Sharpe | Return / drawdown | ₹10 lakh became | Pass marks |
+|---|---|---|---|---|---|---|
+| Momentum rebuild, Dhan costs | 14.70% | 33.19% | 0.78 | 0.44 | ₹17.0 lakh | 2 of 4 |
+| Momentum rebuild, doubled costs | 14.27% | 33.35% | 0.76 | 0.43 | ₹16.7 lakh | 2 of 4 |
+| Nifty 200 with dividends | 12.67% | 17.80% | 0.95 | 0.71 | ₹15.8 lakh | |
+| Sector breakout, Dhan costs (not unseen) | 8.57% | 25.00% | 0.71 | 0.34 | ₹13.6 lakh | 3 of 4 |
+| Sector breakout, doubled costs (not unseen) | 3.64% | 31.33% | 0.34 | 0.12 | ₹11.4 lakh | 1 of 4 |
+| Nifty 50 with dividends | 7.90% | 15.43% | 0.66 | 0.51 | ₹13.3 lakh | |
+
+**Verdict: neither strategy passed.**
+
+- Momentum beat the Nifty 200 on return and stayed within 35% drawdown, but fell almost twice as far as the index, so it fails Sharpe and return / drawdown. Yearly, against the Nifty 200: 2023 48.1% / 24.7%, 2024 17.5% / 14.7%, 2025 -1.8% / 9.6%, 2026 -0.7% / 1.1%.
+- The sector breakout's edge rests on 2023 (53.5% against 21.3%). It then returned 2.5%, -5.1% and -8.8%, and doubling costs removes the edge.
+
+This period has now been seen for both. Any later change to either strategy cannot be tested on it as unseen data.
+
+Runs: `momentum30_rebuild_final_9043b70ac314`, `..._f5057635ae47`, `century_india_final_6e7c239bc4bc`, `..._7970e2f1103e`. Freezes are in `research_log/freezes.jsonl`.

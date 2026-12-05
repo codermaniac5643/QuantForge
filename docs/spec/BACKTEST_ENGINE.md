@@ -104,7 +104,7 @@ quantforge backtest rank check backtest_rankings/momentum30_rebuild.json --confi
 quantforge backtest rank run   backtest_rankings/momentum30_rebuild.json --config backtest_experiments/momentum30_rebuild.json --costs <profile>
 ```
 
-`check` shows what each review picks and computes no performance. `run` simulates each weighting with the chosen costs and with none, keeps to the testing protocol and logs the trial.
+`rank freeze` (same file, config and costs, plus `--by`) is needed before a run may reach the final period. `check` shows what each review picks and computes no performance. `run` simulates each weighting with the chosen costs and with none, keeps to the testing protocol and logs the trial.
 
 | Part | File |
 |---|---|
