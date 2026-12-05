@@ -114,6 +114,29 @@ Writes `market_data/minute/<name>_<date>/` (`data.parquet` in long form, `manife
 
 Snapshot `nifty_50_total_return_20261204`: 4,198 days, 4 January 2010 to 3 December 2026. Its dates match the Upstox price index exactly (to 2 December), and it gains on the price index by 1.0% to 1.4% a year, as dividends should. On 2015-08-10, one of the disputed dates of the Upstox data, the two differ by almost 1%.
 
+## Adjusted prices for index members
+
+Code: `data/adjust.py`; settings and corrections: `nse_adjust` in `config/backtest.json`.
+
+```bash
+quantforge backtest data nse build      # after the download has finished
+quantforge backtest data nse adjust
+```
+
+Writes `market_data/nse/adjusted/members.parquet` (adjusted and raw prices, factor, `break_after`) and `report.json`. Rules (user-confirmed treatments): splits and bonuses from NSE notices, applied only when the price confirms them; rights by theoretical ex-rights price; demergers and schemes are not estimated, the day before is marked for selling; renames follow NSE's symbol-change file; everything unreadable, unconfirmed or unexplained is listed. **Price series: dividends are not adjusted.** The face value is not in rights notices, so the premium is used as the issue price (slightly low).
+
+### Trial on 2010-2016 (2026-12-05, one-off script, 71 shares ever members)
+
+| Result | Count |
+|---|---|
+| Splits and bonuses applied, all confirmed by price | 36 |
+| Rights applied | 3 |
+| Demergers and schemes marked | 7 |
+| Corrections from `overrides` | 1 (Infosys 1:1 bonus, June 2015: the notice gives no ratio) |
+| Moves over 20% left unexplained, none repaired | listed in the report |
+
+Against Upstox daily prices (differences over 3% on a day): 59 shares agree on every day with the Infosys correction (without it Infosys differs on the bonus day); 4 differ (BPCL, NMDC, NTPC, VEDL); 8 are not on Upstox (CAIRN, HDFC, IDFC, JPASSOCIAT, RANBAXY, RELCAPITAL, STER, TATAMTRDVR). On the days checked for BPCL, NMDC, NTPC and VEDL the stored figures are NSE's own traded prices; why Upstox differs is not confirmed.
+
 ## Not covered yet
 
 exchange holiday calendars (needed from M29 and M30), futures, single stocks, FX, inflation.

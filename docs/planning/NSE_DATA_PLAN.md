@@ -70,7 +70,7 @@ Limits are in `config/backtest.json` under `nse_bhavcopy`.
 | 1 | Resumable download | Built | Full history saved with no date left to try again |
 | 2 | Read into yearly tables, check rows | Built | Every saved day reads; counted problems reviewed |
 | 3 | Symbols: link renames, split stock rows from index rows | Not built | One company is one series. The `pd` file has **no ISIN**, so another NSE file is needed |
-| 4 | Adjust for splits and bonuses | Not built | Adjusted prices match Upstox on sample stocks; every large move without a notice is listed |
+| 4 | Adjust for splits and bonuses | Built, tried on 2010-2016 ([data notes](../spec/BACKTEST_DATA.md)); full run after the download | Adjusted prices match Upstox on sample stocks; every large move without a notice is listed |
 | 5 | Index history from Upstox | Built and fetched ([data notes](../spec/BACKTEST_DATA.md)) | Nifty and sector indices saved as QuantForge data sets |
 | 6 | Connect to the backtest: stock list as of each day | Not built | A contract runs on a stock universe that uses only data known that day |
 

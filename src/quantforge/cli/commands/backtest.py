@@ -25,7 +25,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from quantforge.backtesting import research
 from quantforge.backtesting.costs import load_cost_profile
-from quantforge.backtesting.data import members, minutes, niftyindices, nse, upstox
+from quantforge.backtesting.data import adjust, members, minutes, niftyindices, nse, upstox
 from quantforge.backtesting.data.checks import Thresholds, check_against_contract, check_data
 from quantforge.backtesting.data.sources import fetch
 from quantforge.backtesting.data.store import DatasetError, DatasetInfo, list_datasets, load_dataset
@@ -429,6 +429,32 @@ def nse_members_cmd() -> None:
     click.echo(f"saved {target}")
     click.echo(f"dates {report['dates']}, shares ever members {len(report['symbols_ever_members'])}, "
                f"changes {len(report['changes'])}, dates with an unexpected count {len(odd)}")
+
+
+@nse_group.command("adjust")
+def nse_adjust_cmd() -> None:
+    """Adjusted prices for every share that was ever an index member."""
+    data_dir = load_backtest_paths(BACKTEST_CONFIG).data_dir
+    try:
+        settings = adjust.AdjustSettings(**_config()["nse_adjust"])
+        saved = nse.root(data_dir) / "symbolchange.csv"
+        if saved.is_file():
+            changes = saved.read_bytes()
+        else:
+            status, changes = nse.http_getter(_nse_settings())(settings.symbol_change_url)
+            if status != 200:
+                raise DatasetError(f"symbol changes: HTTP {status}")
+            adjust.parse_symbol_changes(changes)
+            saved.write_bytes(changes)
+        target, report = adjust.build_adjusted(data_dir, settings, changes)
+    except (DatasetError, httpx.HTTPError) as e:
+        raise click.ClickException(str(e)) from e
+    click.echo(f"saved {target}")
+    click.echo(f"shares {len(report['members'])}")
+    for key in ("applied", "applied_unconfirmable", "overrides", "breaks", "not_confirmed",
+                "conflicting_notices", "unread", "unexplained_moves"):
+        click.echo(f"  {key.replace('_', ' ')}: {len(report[key])}")
+    click.echo(f"details: {target.with_name('report.json')}")
 
 
 @click.group("backtest")

@@ -17,6 +17,7 @@ Downloads are untrusted: size is limited and zips are read in memory.
 
 from __future__ import annotations
 
+import csv
 import fcntl
 import hashlib
 import io
@@ -50,8 +51,8 @@ _ACTION_COLUMNS = {
     "SERIES": "series", "SYMBOL": "symbol", "SECURITY": "security",
     "RECORD_DT": "record_date", "EX_DT": "ex_date", "PURPOSE": "purpose",
 }
-_PARSER_VERSION = "3"           # change when parsing changes, so years are rebuilt
-_DATE_FORMATS = ("%d/%m/%Y", "%Y-%m-%d")   # older files, newer files
+_PARSER_VERSION = "4"           # change when parsing changes, so years are rebuilt
+_DATE_FORMATS = ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y")   # older files, newer files
 _STEM = re.compile(r"^(pd|bc)(\d{6}|\d{8})\.csv$", re.IGNORECASE)
 
 
@@ -354,7 +355,25 @@ def download_until_done(
     return report
 
 
+def _join_split_names(text: str) -> str:
+    """
+    A comma inside a security's name gives a row one field too many. The extra
+    fields are joined back into SECURITY; every later column keeps its place.
+    """
+    rows = list(csv.reader(io.StringIO(text), quoting=csv.QUOTE_NONE))
+    header = [c.strip().upper() for c in rows[0]] if rows else []
+    if "SECURITY" not in header or all(len(r) <= len(header) for r in rows):
+        return text
+    at, out = header.index("SECURITY"), io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    for row in rows:
+        extra = len(row) - len(header)
+        writer.writerow(row[:at] + [" ".join(row[at:at + extra + 1])] + row[at + extra + 1:] if extra > 0 else row)
+    return out.getvalue()
+
+
 def _table(text: str, columns: dict[str, str], what: str) -> pd.DataFrame:
+    text = _join_split_names(text)
     frame = pd.read_csv(io.StringIO(text), dtype=str, skipinitialspace=True, keep_default_na=False)
     frame.columns = [c.strip().upper() for c in frame.columns]
     missing = [c for c in columns if c not in frame.columns]

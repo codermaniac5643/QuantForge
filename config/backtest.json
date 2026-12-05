@@ -280,5 +280,23 @@
         "indices": {
             "nifty_50": "Nifty 50"
         }
+    },
+    "nse_adjust": {
+        "series": [
+            "EQ",
+            "BE"
+        ],
+        "symbol_change_url": "https://nsearchives.nseindia.com/content/equities/symbolchange.csv",
+        "confirm_tolerance": 0.25,
+        "confirm_below": 0.8,
+        "large_move": 0.2,
+        "overrides": [
+            {
+                "symbol": "INFY",
+                "ex_date": "2015-06-15",
+                "factor": 0.5,
+                "source": "The NSE notice reads 'AGM/DIV-RS 29.50/BONUS' with no ratio. The price halved (ratio 0.5015) and Upstox's adjusted series moves 0.3% that day: a 1:1 bonus. Added by the agent 2026-12-05."
+            }
+        ]
     }
 }

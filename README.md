@@ -6,7 +6,7 @@
 
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-required-4169E1?logo=postgresql&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-1244%20passed-2ea44f)
+![Tests](https://img.shields.io/badge/tests-1273%20passed-2ea44f)
 ![Backtest](https://img.shields.io/badge/backtest-deterministic-8A2BE2)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
 
@@ -240,6 +240,7 @@ Every run asks for your costs and shows them **beside** the paper's own assumpti
 | `data total-return <index>` | Total-return index history from NSE Indices |
 | `data minutes <instrument>` | One-minute bars from Upstox; safe to stop and resume |
 | `data nse download` / `status` / `build` | Every NSE stock, day by day; safe to stop and resume |
+| `data nse members` / `adjust` | Index members on each date; prices adjusted for splits, bonuses and rights |
 | `run` | Backtest a contract |
 | `report` / `compare` | Read a saved run |
 | `research trials` / `evaluate` / `freeze` | Locked final test period, run log, deflated Sharpe, benchmark pass marks |
