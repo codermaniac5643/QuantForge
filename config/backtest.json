@@ -278,7 +278,12 @@
         "retry_wait_seconds": 10,
         "max_bytes": 5000000,
         "indices": {
-            "nifty_50": "Nifty 50"
+            "nifty_50": "Nifty 50",
+            "nifty_200": "Nifty 200",
+            "nifty200_momentum_30": "Nifty200 Momentum 30",
+            "nifty100_low_volatility_30": "NIFTY100 Low Volatility 30",
+            "nifty_alpha_low_volatility_30": "NIFTY Alpha Low-Volatility 30",
+            "nifty200_quality_30": "Nifty200 Quality 30"
         }
     },
     "nse_adjust": {

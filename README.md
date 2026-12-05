@@ -66,6 +66,37 @@ Eight NSE sector indices (Bank, IT, FMCG, Pharma, Auto, Metal, Media, Realty), *
 
 Full tables, settings and run IDs: **[Backtest runs](docs/spec/BACKTEST_RUNS.md)**.
 
+### Which equity ideas hold up in India? NSE factor indices
+
+Before building stock strategies, official NSE total-return indices were compared with the Nifty 200 on two periods. **These are NSE's indices, not QuantForge strategies, and carry no trading costs, fund fees or taxes.** The capital column shows what ₹10 lakh (₹1,000,000) at the start of each period became.
+
+| Design period, 2010-2018 | Yearly return | Worst drawdown | Sharpe ratio | ₹10 lakh became |
+|---|---|---|---|---|
+| Nifty 200 (benchmark) | 10.02% | 30.5% | 0.70 | ₹23.3 lakh |
+| Nifty 50 | 9.95% | 27.2% | 0.69 | ₹23.2 lakh |
+| Nifty200 Momentum 30 | 18.13% | 25.2% | 1.09 | ₹43.7 lakh |
+| Nifty100 Low Volatility 30 | 14.60% | 15.0% | 1.15 | ₹33.4 lakh |
+| Nifty200 Quality 30 | 15.90% | 15.5% | 1.22 | ₹37.0 lakh |
+| Nifty Alpha Low-Volatility 30 | 19.88% | 16.8% | 1.55 | ₹49.8 lakh |
+| Half momentum, half low volatility (computed here) | 16.45% | 20.1% | 1.16 | ₹38.5 lakh |
+
+| Validation period, 2019-2022 | Yearly return | Worst drawdown | Sharpe ratio | ₹10 lakh became | Pass marks |
+|---|---|---|---|---|---|
+| Nifty 200 (benchmark) | 15.06% | 38.0% | 0.80 | ₹17.4 lakh | |
+| Nifty 50 | 15.25% | 38.3% | 0.79 | ₹17.5 lakh | |
+| **Nifty200 Momentum 30** | **18.14%** | **34.0%** | **0.87** | **₹19.3 lakh** | **4 of 4** |
+| **Half momentum, half low volatility** | **16.08%** | **31.5%** | **0.88** | **₹18.0 lakh** | **4 of 4** |
+| Nifty100 Low Volatility 30 | 13.68% | 30.6% | 0.83 | ₹16.6 lakh | 3 of 4 |
+| Nifty200 Quality 30 | 12.82% | 29.1% | 0.77 | ₹16.1 lakh | 2 of 4 |
+| Nifty Alpha Low-Volatility 30 | 11.66% | 31.0% | 0.70 | ₹15.4 lakh | 1 of 4 |
+
+Pass marks: worst drawdown within 35%, and yearly return, Sharpe ratio and return/drawdown all above the Nifty 200.
+
+- 🔁 **The best index of 2010-2018 was the weakest in 2019-2022.** That is why years are held back.
+- ⚠️ **Hindsight flatters these figures.** Much of this history was calculated after the fact: NSE dates the [Momentum 30 launch](https://www.niftyindices.com/Factsheet/Factsheet_Nifty200_Momentum30.pdf) to 25 August 2020. The other launch dates were not checked.
+- 🧪 **A simpler home-made momentum rule did not pass.** Exploratory 10-stock versions earned more than the index only with much larger falls (45%), or failed outright once scaled for volatility ([previews](docs/spec/BACKTEST_RUNS.md)).
+- 🔒 The 2023 onwards final test period has not been looked at for these indices.
+
 ## 🧭 How it works
 
 ```mermaid

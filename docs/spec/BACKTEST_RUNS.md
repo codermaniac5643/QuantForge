@@ -186,3 +186,89 @@ Experiment `century_india_protocol`: the same eight sectors and settings as abov
 | Nifty 50 total return | 14.88% | 38.3% | 0.90 |
 
 Verdict against the pass marks (total-return benchmark, from 2026-12-04): drawdown passes; return, Sharpe and return/drawdown (0.38 against 0.39) **fail**. The sector indices leave dividends out and the benchmark includes them. Costs take about 4.6 points a year, because the rule resizes positions daily.
+
+## Preview, not an engine run: momentum on Nifty 50 stocks, design period (2026-12-05)
+
+**Exploratory.** Rules suggested by the agent and accepted by the user, not from an approved paper; computed by a one-off script, not the engine, and **not in the trial log**. Two variants were tried (with and without the market filter); count them as trials.
+
+Rules: members on each date; rank by return from 12 months ago to 1 month ago; top 10 in equal amounts; monthly, filled at the next day's close; filter: all cash when the Nifty 50 is below its 200-day average at month end; Dhan delivery costs, ₹10 lakh, no cash interest. February 2011 to December 2018. Stock prices leave out dividends.
+
+| | Yearly return | Worst drawdown | Sharpe |
+|---|---|---|---|
+| With filter | 5.55% | 20.4% | 0.46 |
+| Without filter | 10.50% | 23.5% | 0.67 |
+| Without filter, no costs | 11.83% | 22.7% | 0.74 |
+| Without filter, costs doubled | 9.19% | 24.3% | 0.60 |
+| Nifty 50 total return | 10.76% | 22.4% | 0.74 |
+| All members, equal weight, price only, no costs | 7.56% | 26.1% | 0.52 |
+
+Turnover about 6.6 times capital a year. Two rights notices were not read (Bajaj Finance 2013, Tata Steel 2018) and left unadjusted.
+
+## Preview, not an engine run: momentum on the 200 most traded stocks, design period (2026-12-05)
+
+**Exploratory**, same limits as the Nifty 50 preview: one-off script, not from an approved paper, not in the trial log. Two variants, run after the Nifty 50 preview (four variants tried so far across the two).
+
+Same rules as above, on the 200 shares with the highest average daily traded value over the past 6 months (funds excluded by name; 501 shares passed through). Added: dividends read from notices and reinvested; shares under ₹20 skipped; position under 1% of a share's daily value (never binding); no buying a share locked up or selling one locked down, retried for up to 5 days. February 2011 to December 2018.
+
+| | Yearly return | Volatility | Worst drawdown | Sharpe |
+|---|---|---|---|---|
+| No filter, slippage 0.05% | 18.70% | 25.8% | 45.3% | 0.79 |
+| No filter, slippage 0.20% | 17.16% | 25.8% | 45.9% | 0.74 |
+| No filter, no costs | 20.45% | 25.9% | 44.7% | 0.85 |
+| With market filter, 0.05% | 10.19% | 21.5% | 41.4% | 0.56 |
+| Nifty 200 total return | 11.36% | 15.3% | 24.0% | 0.78 |
+| Nifty 50 total return | 10.76% | 15.4% | 22.4% | 0.74 |
+| Universe equal weight, no costs | 7.47% | 20.0% | 37.4% | 0.46 |
+
+Behind the Nifty 200 in 2013, 2015, 2016 and 2018; far ahead in 2012, 2014 and 2017. Drawdown **fails** the 35% limit.
+
+Data: 214 splits and bonuses confirmed, 27 small or rights adjustments, 5 not confirmed, 20 unread, 283 unexplained moves over 20% across all 501 shares. Two such moves fell on held shares (Philips Carbon +21%, Wockhardt -20%); one unread rights notice did (Dhani 2018). 3,960 dividends read; 754 notices give no amount (return understated); 3 over 20% of the price skipped. The dividend yield read for Nifty 50 members is 1.2% to 2.1% a year.
+
+## Preview: volatility-scaled momentum, 200 stocks (2026-12-05)
+
+**Exploratory**, same limits as above; the fifth variant tried. One version only: invested share = 15% / (volatility of the unscaled strategy over the past 126 days), capped at 100%, set monthly; idle cash earns nothing. 2 September 2011 to 31 December 2018 (six months of history needed), ₹10 lakh.
+
+| | Yearly return | Volatility | Worst drawdown | Sharpe | ₹10 lakh became |
+|---|---|---|---|---|---|
+| Scaled, slippage 0.05% | 10.76% | 15.9% | 37.1% | 0.72 | ₹20.9 lakh |
+| Scaled, slippage 0.20% | 9.79% | 15.9% | 37.7% | 0.67 | ₹19.6 lakh |
+| Scaled, no costs | 11.90% | 15.9% | 36.5% | 0.79 | ₹22.5 lakh |
+| Unscaled, same period, 0.05% | 16.69% | 25.4% | 45.3% | 0.74 | ₹30.4 lakh |
+| Nifty 200 total return | 13.26% | 15.0% | 20.6% | 0.90 | ₹24.5 lakh |
+| Nifty 50 total return | 12.66% | 15.0% | 21.7% | 0.87 | ₹23.6 lakh |
+
+**Fails all four pass marks.** Invested 63% on average. The worst fall ran from December 2012 to August 2013.
+
+## NSE factor indices, design period 2010-2018 (2026-12-05)
+
+Official total-return indices from NSE Indices, not QuantForge strategies. Index figures: **no trading costs, fund fees or taxes**. ₹10 lakh at 4 January 2010.
+
+| | Yearly return | Volatility | Worst drawdown | Sharpe | Return/drawdown | ₹10 lakh became |
+|---|---|---|---|---|---|---|
+| Nifty 200 (benchmark) | 10.02% | 15.4% | 30.5% | 0.70 | 0.33 | ₹23.3 lakh |
+| Nifty 50 | 9.95% | 15.5% | 27.2% | 0.69 | 0.37 | ₹23.2 lakh |
+| Nifty200 Momentum 30 | 18.13% | 16.5% | 25.2% | 1.09 | 0.72 | ₹43.7 lakh |
+| Nifty100 Low Volatility 30 | 14.60% | 12.5% | 15.0% | 1.15 | 0.98 | ₹33.4 lakh |
+| Nifty200 Quality 30 | 15.90% | 12.7% | 15.5% | 1.22 | 1.02 | ₹37.0 lakh |
+| Nifty Alpha Low-Volatility 30 | 19.88% | 12.2% | 16.8% | 1.55 | 1.18 | ₹49.8 lakh |
+| Half momentum, half low volatility, rebalanced monthly (computed here) | 16.45% | 14.0% | 20.1% | 1.16 | 0.82 | ₹38.5 lakh |
+
+**Hindsight:** these years were calculated after the fact for indices launched later. The NSE factsheet dates the Momentum 30 launch to 25 August 2020; the other launch dates were not checked. Index designers choose rules knowing the history.
+
+Datasets: `nifty200_momentum_30_total_return_20261205` and its three companions.
+
+### Validation period 2019-2022 (checked 2026-12-05)
+
+Same indices, no costs, fees or taxes. ₹10 lakh at the last close of 2018.
+
+| | Yearly return | Worst drawdown | Sharpe | Return/drawdown | ₹10 lakh became | Pass marks met (of 4) |
+|---|---|---|---|---|---|---|
+| Nifty 200 (benchmark) | 15.06% | 38.0% | 0.80 | 0.40 | ₹17.4 lakh | |
+| Nifty 50 | 15.25% | 38.3% | 0.79 | 0.40 | ₹17.5 lakh | |
+| Nifty200 Momentum 30 | 18.14% | 34.0% | 0.87 | 0.53 | ₹19.3 lakh | 4 |
+| Half momentum, half low volatility | 16.08% | 31.5% | 0.88 | 0.51 | ₹18.0 lakh | 4 |
+| Nifty100 Low Volatility 30 | 13.68% | 30.6% | 0.83 | 0.45 | ₹16.6 lakh | 3 |
+| Nifty200 Quality 30 | 12.82% | 29.1% | 0.77 | 0.44 | ₹16.1 lakh | 2 |
+| Nifty Alpha Low-Volatility 30 | 11.66% | 31.0% | 0.70 | 0.38 | ₹15.4 lakh | 1 |
+
+Alpha Low-Volatility 30, the best in 2010-2018, was the weakest here. The 2023-2026 final period has not been looked at for these indices.
