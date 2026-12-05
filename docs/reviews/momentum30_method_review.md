@@ -52,7 +52,7 @@ M is the rebalance month. Prices are those of the last trading day of the month 
 |---|---|---|---|
 | 1 | Nifty 200 members on each date | Not available. Decided 2026-12-05: the 200 most traded stocks | Different stocks at the margin |
 | 2 | **Free-float market value** | **Not available** | The paper's weights and cap cannot be computed |
-| 3 | F&O availability on each date | Not downloaded. NSE publishes daily F&O files | Without it, stocks the index excludes could be bought |
+| 3 | F&O availability on each date | Downloaded for the review dates from NSE's daily F&O files | Without it, stocks the index excludes could be bought |
 | 4 | The exact effective day in June and December | Not stated in this section | Must be chosen |
 | 5 | How ranks 16-45 fill the remaining places | Only the two buffer limits are stated | Must be chosen |
 | 6 | Quarterly concentration screening and ad-hoc replacements | Rules not given in full here | Left out or approximated |
@@ -76,7 +76,7 @@ M is the rebalance month. Prices are those of the last trading day of the month 
 |---|---|
 | Price tables and adjusted prices for all years | Done for 2010-2026; adjusted prices cover Nifty 50 members, the wider 200 not yet |
 | Top-200 universe by date | Tried in a one-off script |
-| F&O list by date | Not built |
+| F&O list by date | Done: the 33 review dates, June 2010 to June 2026 (`data nse fno`) |
 | Ranking engine: changing universe, half-yearly review, buffer, capped weights | Not built |
 | Score indicators (6 and 12-month return over volatility, Z score) | Not built |
 | Comparison with the official index | Benchmark data fetched; official price-index history still needed for a like-for-like check |

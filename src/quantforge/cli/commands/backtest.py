@@ -5,6 +5,7 @@ quantforge backtest contract show <file>    contract beside the rules it cites
 quantforge backtest contract decide <file>  you answer the open tie questions
 quantforge backtest data fetch|import|list|check   market data snapshots
 quantforge backtest data nse download|status|build NSE daily files, resumable
+quantforge backtest data nse fno                   Stocks with futures on review dates
 quantforge backtest data indices <group>            index history from Upstox
 quantforge backtest data minutes <instrument>       one-minute bars from Upstox
 quantforge backtest run <contract> --config <file> --costs <profile>
@@ -25,7 +26,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from quantforge.backtesting import research
 from quantforge.backtesting.costs import load_cost_profile
-from quantforge.backtesting.data import adjust, members, minutes, niftyindices, nse, upstox
+from quantforge.backtesting.data import adjust, fno, members, minutes, niftyindices, nse, upstox
 from quantforge.backtesting.data.checks import Thresholds, check_against_contract, check_data
 from quantforge.backtesting.data.sources import fetch
 from quantforge.backtesting.data.store import DatasetError, DatasetInfo, list_datasets, load_dataset
@@ -429,6 +430,25 @@ def nse_members_cmd() -> None:
     click.echo(f"saved {target}")
     click.echo(f"dates {report['dates']}, shares ever members {len(report['symbols_ever_members'])}, "
                f"changes {len(report['changes'])}, dates with an unexpected count {len(odd)}")
+
+
+@nse_group.command("fno")
+def nse_fno_cmd() -> None:
+    """Which stocks had futures on each review date. Safe to stop and run again."""
+    data_dir = load_backtest_paths(BACKTEST_CONFIG).data_dir
+    limits = _nse_settings()
+    try:
+        report = fno.fetch(data_dir, fno.FnoSettings(**_config()["nse_fno"]), limits,
+                           nse.http_getter(limits), progress=click.echo)
+    except DatasetError as e:
+        raise click.ClickException(str(e)) from e
+    click.echo(f"\nreview dates {report['review_dates']}, saved {report['saved']}, "
+               f"missing {len(report['missing'])}")
+    if report["stopped"]:
+        click.echo(f"stopped: {report['stopped']}")
+    if report["missing"]:
+        click.echo(f"run again to retry: {', '.join(report['missing'])}")
+        sys.exit(1)
 
 
 @nse_group.command("adjust")

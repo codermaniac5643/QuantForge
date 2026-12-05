@@ -286,6 +286,17 @@
             "nifty200_quality_30": "Nifty200 Quality 30"
         }
     },
+    "nse_fno": {
+        "url_templates": [
+            "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/{yyyy}/{MON}/fo{ddMONyyyy}bhav.csv.zip",
+            "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_{yyyymmdd}_F_0000.csv.zip"
+        ],
+        "start": "2010-01-01",
+        "review_months": [
+            6,
+            12
+        ]
+    },
     "nse_adjust": {
         "series": [
             "EQ",

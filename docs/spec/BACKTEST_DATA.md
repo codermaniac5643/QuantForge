@@ -152,3 +152,16 @@ Member counts: 49 instead of 50 on 144 days from 13 July 2023 to 8 February 2024
 ## Not covered yet
 
 exchange holiday calendars (needed from M29 and M30), futures, single stocks, FX, inflation.
+
+## NSE F&O membership on review dates
+
+```bash
+quantforge backtest data nse build   # first: review dates come from the daily price tables
+quantforge backtest data nse fno
+```
+
+A stock counts as available in F&O on a date if that day's F&O file lists a stock future for it. Only the last trading day of each June and December is fetched (settings: `nse_fno` in `config/backtest.json`). Output is under `market_data/nse/fno/`: the original zips, `members.parquet` and `report.json`.
+
+A saved date is not asked for again. A file whose rows carry another date is rejected, a refusal (HTTP 401 or 403) stops the run, and dates that keep failing are listed for the next run.
+
+Run on 2026-12-05: 33 of 33 dates (30 June 2010 to 30 June 2026), 135 to 224 stocks per date. Every symbol has a price row on the same date. Of the 200 most traded stocks on those dates, 129 to 181 had futures. A stock being phased out of F&O is still counted while its last contracts are listed.
