@@ -437,16 +437,21 @@ def nse_adjust_cmd() -> None:
     data_dir = load_backtest_paths(BACKTEST_CONFIG).data_dir
     try:
         settings = adjust.AdjustSettings(**_config()["nse_adjust"])
-        saved = nse.root(data_dir) / "symbolchange.csv"
-        if saved.is_file():
-            changes = saved.read_bytes()
-        else:
-            status, changes = nse.http_getter(_nse_settings())(settings.symbol_change_url)
+        files = {}
+        for name, url, parse in (("symbolchange.csv", settings.symbol_change_url, adjust.parse_symbol_changes),
+                                 ("securities.csv", settings.securities_url, adjust.parse_face_values)):
+            saved = nse.root(data_dir) / name
+            if saved.is_file():
+                files[name] = saved.read_bytes()
+                continue
+            status, body = nse.http_getter(_nse_settings())(url)
             if status != 200:
-                raise DatasetError(f"symbol changes: HTTP {status}")
-            adjust.parse_symbol_changes(changes)
-            saved.write_bytes(changes)
-        target, report = adjust.build_adjusted(data_dir, settings, changes)
+                raise DatasetError(f"{name}: HTTP {status}")
+            parse(body)
+            saved.write_bytes(body)
+            files[name] = body
+        target, report = adjust.build_adjusted(
+            data_dir, settings, files["symbolchange.csv"], files["securities.csv"])
     except (DatasetError, httpx.HTTPError) as e:
         raise click.ClickException(str(e)) from e
     click.echo(f"saved {target}")

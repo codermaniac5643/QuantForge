@@ -138,3 +138,30 @@ def test_a_comma_in_a_name_and_the_third_date_style_are_read():
     _, found = parse_day(buffer.getvalue(), date(2010, 9, 1), 1_000_000)
     assert list(found.purpose) == ["INTEREST PAYMENT", "BONUS 1:1"]
     assert found.ex_date.iloc[0] == pd.Timestamp("2010-09-24")
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("RIGHTS 87:38@PRM RS 2.50", (87, 38, 2.5)), ("RIGHTS 3:19@PERM RS 1090", (3, 19, 1090.0)),
+    ("RGHTS 6:179 PRM RS 1810", (6, 179, 1810.0))])
+def test_other_spellings_of_rights(text, expected):
+    assert parse_purpose(text).rights == expected
+
+
+def test_a_bonus_debenture_scheme_is_a_break():
+    assert parse_purpose("SCH AGMT-BONUS DEBT1:1").break_reason
+
+
+def test_rights_add_the_face_value_of_that_day_to_the_premium():
+    table, report = adjust(prices("A", [100, 96, 19.3, 19.4]), notices(
+        ("A", "2020-01-02", "RIGHTS 1:4 @PRM RS 70"), ("A", "2020-01-03", "FV SPLIT RS 10 TO RS 2")),
+        SETTINGS, face_values={"A": 2.0})
+    entry = report["applied_unconfirmable"][0]
+    assert entry["face_value"] == 10.0 and entry["factor"] == pytest.approx((4 * 100 + 80) / 500, abs=1e-6)
+
+
+def test_face_values_are_read_from_the_securities_list():
+    from quantforge.backtesting.data.adjust import parse_face_values
+    raw = b"SYMBOL,NAME OF COMPANY, SERIES, FACE VALUE\nIDEA,Vodafone Idea,EQ,10\n"
+    assert parse_face_values(raw) == {"IDEA": 10.0}
+    with pytest.raises(ValueError, match="columns"):
+        parse_face_values(b"A,B\n1,2\n")

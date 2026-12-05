@@ -3,6 +3,10 @@
 Adjusted prices for the shares that were ever index members, rebuilt from the
 raw daily prices every time.
 
+Rights notices give a premium; the issue price is that plus the face value at the
+time, worked back from today's face value (NSE's securities list) through later
+splits.
+
 Splits, bonuses and rights issues are read from NSE's corporate action notices
 and applied only when the price confirms them (rights and very small ratios
 cannot be confirmed and are applied as stated). Demergers and schemes are not
@@ -28,8 +32,8 @@ from quantforge.backtesting.data.store import DatasetError
 
 _SPLIT = re.compile(r"SPL[A-Z]*[^0-9]{0,12}?R[SE]\.?\s*(\d+(?:\.\d+)?)\s*(?:/-)?\s*TO\s*R[SE]\.?\s*(\d+(?:\.\d+)?)")
 _BONUS = re.compile(r"\bBON(?:US)?\s*(\d+)\s*:\s*(\d+)")
-_RIGHTS = re.compile(r"\bR(?:IGHTS?|GHTS?|HTS?)\s*:?\s*(\d+)\s*:\s*(\d+)(?:.*?PREM[A-Z]*\s*@?\s*R[SE]\.?\s*(\d+(?:\.\d+)?))?")
-_BREAK = re.compile(r"DE-?MERGER|SCHEME|SCHM|SCH OF|AMALG|AMLGM|ARRANGEMENT|CAPITAL RED")
+_RIGHTS = re.compile(r"\bR(?:IGHTS?|GHTS?|HTS?)\s*:?\s*(\d+)\s*:\s*(\d+)(?:.*?(?:PREM[A-Z]*|PRM|PERM)\s*@?\s*R[SE]\.?\s*(\d+(?:\.\d+)?))?")
+_BREAK = re.compile(r"DE-?MERGER|SCHEME|SCHM|SCH OF|SCH ?AGMT|AMALG|AMLGM|ARRANGEMENT|CAPITAL RED")
 _HINT = re.compile(r"\bBON(?!D)|BONUS|SPLIT|SPLT|FVSPL|FV SPL|\bRIGHTS?\b|\bRGHTS\b|CONSOL")
 
 
@@ -38,10 +42,12 @@ class AdjustSettings(BaseModel):
 
     series: list[str] = Field(min_length=1)          # first listed wins on a duplicate day
     symbol_change_url: str
+    securities_url: str = ""                          # NSE's list with today's face values
     confirm_tolerance: float = Field(gt=0, lt=1)     # how far the price may be from the notice
     confirm_below: float = Field(gt=0, le=1)         # factors under this must be confirmed
     large_move: float = Field(gt=0)                  # unexplained moves beyond this are listed
-    overrides: list[dict] = Field(default_factory=list)   # {symbol, ex_date, factor, source}
+    # {symbol, ex_date, factor, source[, is_split]}
+    overrides: list[dict] = Field(default_factory=list)
 
 
 @dataclass
@@ -92,6 +98,16 @@ def parse_symbol_changes(raw: bytes) -> list[tuple[str, str, pd.Timestamp]]:
     return sorted(out, key=lambda c: c[2])
 
 
+def parse_face_values(raw: bytes) -> dict[str, float]:
+    """Today's face value per symbol from NSE's EQUITY_L.csv."""
+    table = pd.read_csv(io.BytesIO(raw), dtype=str, skipinitialspace=True)
+    table.columns = [c.strip().upper() for c in table.columns]
+    if not {"SYMBOL", "FACE VALUE"} <= set(table.columns):
+        raise DatasetError(f"securities list: unexpected columns {list(table.columns)}")
+    values = pd.to_numeric(table["FACE VALUE"], errors="coerce")
+    return {s.strip(): float(v) for s, v in zip(table["SYMBOL"], values) if v > 0}
+
+
 def current_symbols(symbols: pd.Series, dates: pd.Series,
                     changes: list[tuple[str, str, pd.Timestamp]]) -> pd.Series:
     """Today's symbol for each (symbol, date): follow the renames made after that date."""
@@ -117,7 +133,10 @@ def current_symbols(symbols: pd.Series, dates: pd.Series,
     return out
 
 
-def adjust(prices: pd.DataFrame, notices: pd.DataFrame, settings: AdjustSettings) -> tuple[pd.DataFrame, dict]:
+def adjust(
+    prices: pd.DataFrame, notices: pd.DataFrame, settings: AdjustSettings,
+    face_values: dict[str, float] | None = None,
+) -> tuple[pd.DataFrame, dict]:
     """
     `prices` and `notices` already carry today's symbols. Returns the adjusted
     table and a report of everything applied, refused or left for a person.
@@ -135,6 +154,22 @@ def adjust(prices: pd.DataFrame, notices: pd.DataFrame, settings: AdjustSettings
         if notice.factors or notice.rights or notice.break_reason or notice.unread:
             events.setdefault((row.symbol, row.ex_date), []).append((notice, " ".join(row.purpose.split())))
     overrides = {(o["symbol"], pd.Timestamp(o["ex_date"])): o for o in settings.overrides}
+
+    splits: dict[str, dict[pd.Timestamp, float]] = {}
+    for (symbol, ex_date), found in events.items():
+        for notice, _ in found:
+            if "split" in notice.factors:
+                splits.setdefault(symbol, {})[ex_date] = notice.factors["split"]
+    for (symbol, ex_date), override in overrides.items():
+        if override.get("is_split"):
+            splits.setdefault(symbol, {})[ex_date] = float(override["factor"])
+
+    def face_value_at(symbol: str, when: pd.Timestamp) -> float | None:
+        today = (face_values or {}).get(symbol)
+        if today is None:
+            return None
+        later = [f for day, f in splits.get(symbol, {}).items() if day > when]
+        return today / float(np.prod(later)) if later else today
 
     factor = np.ones(len(prices))
     break_after = np.zeros(len(prices), bool)
@@ -173,7 +208,10 @@ def adjust(prices: pd.DataFrame, notices: pd.DataFrame, settings: AdjustSettings
         value = float(np.prod([next(iter(v)) for v in kinds.values()])) if kinds else 1.0
         if rights:
             new, held, premium = next(iter(rights))
-            theoretical = (held * close[before] + new * premium) / ((held + new) * close[before])
+            face = face_value_at(symbol, ex_date)
+            entry["face_value"] = "unknown: premium used as the issue price" if face is None else face
+            issue = premium + (face or 0.0)
+            theoretical = (held * close[before] + new * issue) / ((held + new) * close[before])
             value *= min(1.0, theoretical)
         if value == 1.0:
             if any(n.unread for n, _ in found):
@@ -216,7 +254,9 @@ def compare_returns(ours: pd.Series, reference: pd.Series, limit: float) -> list
             for d in gap.index[gap.abs() > limit]]
 
 
-def build_adjusted(data_dir: Path, settings: AdjustSettings, symbol_changes: bytes) -> tuple[Path, dict]:
+def build_adjusted(
+    data_dir: Path, settings: AdjustSettings, symbol_changes: bytes, securities: bytes | None = None,
+) -> tuple[Path, dict]:
     """Every share that was ever flagged as a member, under today's symbol."""
     daily = sorted((root(data_dir) / "daily").glob("*.parquet"))
     if not daily:
@@ -245,7 +285,8 @@ def build_adjusted(data_dir: Path, settings: AdjustSettings, symbol_changes: byt
     if not notice_parts:
         raise DatasetError("no corporate action tables: run `data nse build` first")
     table, report = adjust(pd.concat(prices_parts, ignore_index=True),
-                           pd.concat(notice_parts, ignore_index=True), settings)
+                           pd.concat(notice_parts, ignore_index=True), settings,
+                           parse_face_values(securities) if securities else None)
     report["members"] = sorted(members)
     target = root(data_dir) / "adjusted" / "members.parquet"
     buffer = io.BytesIO()

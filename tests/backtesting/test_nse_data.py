@@ -186,3 +186,10 @@ def test_no_restart_when_refused_or_the_disk_is_full(tmp_path, changes, override
         server.override = {date(2026, 1, 5): override}
     report, waits = supervised(tmp_path, server, **changes)
     assert reason in report.stopped and waits == []
+
+
+def test_dates_that_fail_the_same_way_twice_end_the_run(tmp_path):
+    server = Server()
+    server.override = {date(2026, 1, 7): (200, daily_zip(date(2025, 1, 7)))}   # a wrong day's file
+    report, waits = supervised(tmp_path, server)
+    assert list(report.failed) == ["2026-01-07"] and waits == [10]

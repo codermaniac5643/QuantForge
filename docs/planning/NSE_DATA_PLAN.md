@@ -2,7 +2,7 @@
 
 **Audience:** the project owner (to review later) and AI agents (to build from)
 **Date:** 2026-12-03
-**State:** step 1 (download) and step 2 (reading) are built and tried on samples. The full download has not been run. Steps 3 to 6 are not built.
+**State:** steps 1 (download), 2 (reading) and 4 (adjustment) have been run on 2010 to 4 December 2026 (updated 2026-12-05; adjustment covers Nifty 50 members only). Step 5 is built and fetched. Steps 3 and 6 are not complete.
 
 ## 1. Goal
 
@@ -56,7 +56,7 @@ On a Mac, `caffeinate -i quantforge backtest data nse download --from 2010-01-01
 | A saved zip is altered or damaged later | Set aside as `.damaged` and downloaded again |
 | The progress record is damaged | Set aside; rebuilt from the saved zips. Only the list of empty dates is lost |
 | Two runs at once | The second is refused |
-| A temporary stop (network down, failed dates, failed write) | Restarts by itself, up to 20 times, waiting longer each time. Not after a refusal, a nearly full disk or Ctrl-C |
+| A temporary stop (network down, failed dates, failed write) | Restarts by itself, up to 20 times, waiting longer each time. Not after a refusal, a nearly full disk or Ctrl-C, nor when a completed run fails on the same dates twice |
 | Less than 5 GB of disk left | The run stops |
 | A day cannot be read during `build` | Listed with the reason; other days are still built. The next build tries again |
 | `build` is run again | Years whose zips have not changed are skipped |
@@ -70,7 +70,7 @@ Limits are in `config/backtest.json` under `nse_bhavcopy`.
 | 1 | Resumable download | Built | Full history saved with no date left to try again |
 | 2 | Read into yearly tables, check rows | Built | Every saved day reads; counted problems reviewed |
 | 3 | Symbols: link renames, split stock rows from index rows | Not built | One company is one series. The `pd` file has **no ISIN**, so another NSE file is needed |
-| 4 | Adjust for splits and bonuses | Built, tried on 2010-2016 ([data notes](../spec/BACKTEST_DATA.md)); full run after the download | Adjusted prices match Upstox on sample stocks; every large move without a notice is listed |
+| 4 | Adjust for splits and bonuses | Built and run on all years for Nifty 50 members ([data notes](../spec/BACKTEST_DATA.md)) | Adjusted prices match Upstox on sample stocks; every large move without a notice is listed |
 | 5 | Index history from Upstox | Built and fetched ([data notes](../spec/BACKTEST_DATA.md)) | Nifty and sector indices saved as QuantForge data sets |
 | 6 | Connect to the backtest: stock list as of each day | Not built | A contract runs on a stock universe that uses only data known that day |
 

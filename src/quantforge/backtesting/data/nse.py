@@ -335,6 +335,7 @@ def download_until_done(
     stop it.
     """
     saved = 0
+    failed_before: set[str] | None = None
     for restart in range(settings.max_restarts + 1):
         try:
             report = download(data_dir, start, end, settings, get, today, sleep, progress)
@@ -344,6 +345,11 @@ def download_until_done(
         report.downloaded = saved
         if report.complete or not report.retryable or restart == settings.max_restarts:
             return report
+        if report.stopped is None:
+            # the run reached the end: if the same dates failed again, waiting will not help
+            if set(report.failed) == failed_before:
+                return report
+            failed_before = set(report.failed)
         wait = settings.restart_wait_seconds * (restart + 1)
         progress(f"restart {restart + 1} of {settings.max_restarts} in {wait:.0f}s "
                  f"({report.stopped or f'{len(report.failed)} dates failed'})")

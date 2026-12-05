@@ -123,7 +123,7 @@ quantforge backtest data nse build      # after the download has finished
 quantforge backtest data nse adjust
 ```
 
-Writes `market_data/nse/adjusted/members.parquet` (adjusted and raw prices, factor, `break_after`) and `report.json`. Rules (user-confirmed treatments): splits and bonuses from NSE notices, applied only when the price confirms them; rights by theoretical ex-rights price; demergers and schemes are not estimated, the day before is marked for selling; renames follow NSE's symbol-change file; everything unreadable, unconfirmed or unexplained is listed. **Price series: dividends are not adjusted.** The face value is not in rights notices, so the premium is used as the issue price (slightly low).
+Writes `market_data/nse/adjusted/members.parquet` (adjusted and raw prices, factor, `break_after`) and `report.json`. Rules (user-confirmed treatments): splits and bonuses from NSE notices, applied only when the price confirms them; rights by theoretical ex-rights price; demergers and schemes are not estimated, the day before is marked for selling; renames follow NSE's symbol-change file; everything unreadable, unconfirmed or unexplained is listed. **Price series: dividends are not adjusted.** A rights notice gives the premium; the issue price is the premium plus the face value of that day, worked back from NSE's securities list (today's face values) through later splits. A share no longer listed uses the premium alone, and the report says so.
 
 ### Trial on 2010-2016 (2026-12-05, one-off script, 71 shares ever members)
 
@@ -136,6 +136,18 @@ Writes `market_data/nse/adjusted/members.parquet` (adjusted and raw prices, fact
 | Moves over 20% left unexplained, none repaired | listed in the report |
 
 Against Upstox daily prices (differences over 3% on a day): 59 shares agree on every day with the Infosys correction (without it Infosys differs on the bonus day); 4 differ (BPCL, NMDC, NTPC, VEDL); 8 are not on Upstox (CAIRN, HDFC, IDFC, JPASSOCIAT, RANBAXY, RELCAPITAL, STER, TATAMTRDVR). On the days checked for BPCL, NMDC, NTPC and VEDL the stored figures are NSE's own traded prices; why Upstox differs is not confirmed.
+
+## Two NSE daily files that are wrong at source
+
+Checked 2026-12-05: the zip served for 2 January 2018 holds files dated 2 January **2019**; the one for 6 April 2024 (a Saturday) holds files dated 4 June 2024. Both are refused. 2 January 2018 was a trading day and is therefore missing from the daily data.
+
+### Full run, 2010 to 4 December 2026 (2026-12-05)
+
+4,199 trading days read with no unreadable day; compared with the Nifty 50 total-return dates, only 2 January 2018 is missing. 104 symbols were ever flagged as members (99 companies after renames). 92 splits and bonuses confirmed, 17 rights and small ratios applied, 23 demergers and schemes marked, 2 corrections (Infosys 2015 bonus; Shriram Finance 2025 split, whose notice is not in the files), 2 partly-paid rights not read (Reliance 2020, Tata Steel 2018), 121 moves over 20% left unexplained.
+
+Against Upstox daily prices (over 3% on a day): 79 shares agree on every day, 12 differ (226 days, 182 of them Bajaj Finance, mostly early years), 8 are not on Upstox.
+
+Member counts: 49 instead of 50 on 144 days from 13 July 2023 to 8 February 2024 (the LTIM flag) and on 2 other days; two weekend files (16 May 2010, 11 November 2012) flag no member.
 
 ## Not covered yet
 

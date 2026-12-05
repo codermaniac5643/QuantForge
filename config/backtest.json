@@ -301,7 +301,15 @@
                 "ex_date": "2015-06-15",
                 "factor": 0.5,
                 "source": "The NSE notice reads 'AGM/DIV-RS 29.50/BONUS' with no ratio. The price halved (ratio 0.5015) and Upstox's adjusted series moves 0.3% that day: a 1:1 bonus. Added by the agent 2026-12-05."
+            },
+            {
+                "symbol": "SHRIRAMFIN",
+                "ex_date": "2025-01-10",
+                "factor": 0.2,
+                "is_split": true,
+                "source": "No notice for this split is in the daily files. The price ratio is 0.1893 and Upstox's adjusted series moves -5.33% that day, which equals 0.1893 / 0.2: a split of Rs 10 into Rs 2, today's face value on NSE's list. Added by the agent 2026-12-05."
             }
-        ]
+        ],
+        "securities_url": "https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv"
     }
 }
