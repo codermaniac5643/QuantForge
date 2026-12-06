@@ -1,0 +1,27 @@
+{
+    "contract_id": "lowvol30_rebuild",
+    "strategy_id": "nifty100_low_volatility_30_rebuild",
+    "variant": "stand_ins",
+    "title": "Low Volatility 30 rebuild on the 100 most traded NSE stocks",
+    "spec_id": "none: no database spec written; rules read from the NSE methodology, pages 190-192",
+    "sources": [
+        "NSE Indices methodology, November 2026 edition, section 17, PDF pages 191-193: selection, buffer, weights, cap",
+        "docs/reviews/lowvol30_method_review.md: the stand-ins and the test, written before any run",
+        "Same stand-ins as the Momentum 30 rebuild, accepted by the owner 2026-12-05: stock list by traded value up to the score date, funds recognised by name, trade at the close of the last trading day of the review month, F&O list on that day",
+        "Agent's choice, owner to confirm before any final test: the Nifty 100 is replaced by the 100 most traded stocks"
+    ],
+    "universe": {
+        "most_traded": 100,
+        "window_months": 6,
+        "series": ["EQ", "BE"],
+        "exclude_names": "\\bETF\\b|BEES|\\bETS\\b|\\bMF\\b|MUTUAL FUND|ETF-|-ETF|DVR"
+    },
+    "eligibility": {"listed_months": 12, "months_after_break": 12, "require_futures": true},
+    "score": {"kind": "low_volatility", "volatility_months": 12, "periods_per_year": 252},
+    "selection": {"count": 30, "always_in_rank": 0, "keep_until_rank": 60},
+    "weighting": [
+        {"method": "inverse_volatility", "cap": 1.0, "low_turnover_cap": 0.03},
+        {"method": "equal", "cap": 1.0}
+    ],
+    "schedule": {"trade_months": [3, 6, 9, 12]}
+}

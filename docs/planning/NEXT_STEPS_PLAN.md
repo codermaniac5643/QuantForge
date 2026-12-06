@@ -40,7 +40,7 @@ Side track, from earlier plans and not blocking: backtest the approved stock tre
 
 ## 4. Decisions for the owner
 
-1. Drop the sector breakout from the bot? It beats its index in about a quarter of one-year windows and a tenth of five-year windows, and paid 4.3% of capital in costs in one year of replay. Keeping it as a labelled comparison is possible.
-2. Approve steps 2 to 4 (low volatility and the mix), with one final test only if they look sound beforehand.
+1. **Decided 2026-12-06: the sector breakout is dropped from the bot.** It beats its index in about a quarter of one-year windows and a tenth of five-year windows, and paid 4.3% of capital in costs in one year of replay. Keeping it as a labelled comparison is possible.
+2. **Decided 2026-12-06: steps 2 to 4 approved.** Outcome: both candidates failed the test written beforehand, so no final test was run ([results](../spec/BACKTEST_RUNS.md)). What is open now: add dividends, which decide the verdict.
 3. Dividends stay out for now (decided); the benchmark's dividends make every comparison look worse for us than it is.
 4. Where the bot runs, and the agents' spending limit (open in the bot plan).

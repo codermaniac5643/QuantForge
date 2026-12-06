@@ -42,9 +42,16 @@ class Horizon(_Block):
 
 
 class Score(_Block):
-    horizons: list[Horizon] = Field(min_length=1)
+    kind: Literal["momentum", "low_volatility"] = "momentum"
+    horizons: list[Horizon] = Field(default_factory=list)   # momentum only
     volatility_months: int = Field(gt=0)
     periods_per_year: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def momentum_needs_horizons(self) -> "Score":
+        if self.kind == "momentum" and not self.horizons:
+            raise ValueError("a momentum score needs at least one horizon")
+        return self
 
 
 class Selection(_Block):
@@ -60,8 +67,15 @@ class Selection(_Block):
 
 
 class Weighting(_Block):
-    method: Literal["score_times_traded_value", "equal"]
+    method: Literal["score_times_traded_value", "equal", "inverse_volatility"]
     cap: float = Field(gt=0, le=1)
+    # Shares traded less than the least traded member of a reference index are
+    # capped lower. The reference is the headline index's members on the score date.
+    low_turnover_cap: float | None = Field(default=None, gt=0, le=1)
+
+    @property
+    def needs_turnover_floor(self) -> bool:
+        return self.low_turnover_cap is not None
 
 
 class Schedule(_Block):
@@ -83,6 +97,40 @@ class RankingRules(_Block):
     schedule: Schedule
 
 
+class MixComponent(_Block):
+    rules_file: str
+    weight: float = Field(gt=0)
+    rules: RankingRules | None = None     # filled when the file is loaded, so it is part of the fingerprint
+
+
+class MixRules(_Block):
+    """Several ranking strategies held side by side, each with a fixed share of the money."""
+    contract_id: str
+    strategy_id: str
+    variant: str
+    title: str
+    spec_id: str
+    sources: list[str] = Field(min_length=1)
+    components: list[MixComponent] = Field(min_length=2)
+    # The shares are restored at every review of any component.
+
+    @model_validator(mode="after")
+    def shares_make_one(self) -> "MixRules":
+        if abs(sum(c.weight for c in self.components) - 1) > 1e-9:
+            raise ValueError("the component weights must add up to 1")
+        return self
+
+    @classmethod
+    def load(cls, path) -> "MixRules":
+        import json
+        from pathlib import Path
+
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        for component in raw["components"]:
+            component["rules"] = json.loads(Path(component["rules_file"]).read_text(encoding="utf-8"))
+        return cls.model_validate(raw)
+
+
 @dataclass(frozen=True)
 class Review:
     score_date: pd.Timestamp      # last trading day of the month before the trade month
@@ -93,7 +141,7 @@ def reviews(days: pd.DatetimeIndex, rules: RankingRules, start: date, end: date)
     """Reviews whose trade date lies in the range and that have a full year behind them."""
     series = pd.Series(days, index=days)
     ends = series.groupby(days.to_period("M")).max()
-    longest = max(h.months for h in rules.score.horizons)
+    longest = max([h.months for h in rules.score.horizons] + [rules.score.volatility_months])
     out = []
     for month, trade in ends.items():
         if month.month not in rules.schedule.trade_months or not (
@@ -107,14 +155,22 @@ def reviews(days: pd.DatetimeIndex, rules: RankingRules, start: date, end: date)
     return out
 
 
+def average_traded(panel: pd.DataFrame, review: Review, window_months: int,
+                   exclude_names: str | None = None) -> pd.Series:
+    """Average daily traded value over the window ending on the score date."""
+    since = review.score_date - pd.DateOffset(months=window_months)
+    window = panel[(panel.date > since) & (panel.date <= review.score_date)]
+    if exclude_names:
+        names = window.drop_duplicates("symbol", keep="last").set_index("symbol").security
+        skipped = names.index[names.str.contains(exclude_names, flags=re.IGNORECASE, na=False)]
+        window = window[~window.symbol.isin(skipped)]
+    return window.groupby("symbol").value.sum() / panel[
+        (panel.date > since) & (panel.date <= review.score_date)].date.nunique()
+
+
 def most_traded(panel: pd.DataFrame, review: Review, rules: Universe) -> pd.Series:
     """Average daily traded value of the largest names in the window, largest first."""
-    since = review.score_date - pd.DateOffset(months=rules.window_months)
-    window = panel[(panel.date > since) & (panel.date <= review.score_date)]
-    names = window.drop_duplicates("symbol", keep="last").set_index("symbol").security
-    funds = names.index[names.str.contains(rules.exclude_names, flags=re.IGNORECASE, na=False)]
-    totals = window[~window.symbol.isin(funds)].groupby("symbol").value.sum()
-    average = totals / window.date.nunique()
+    average = average_traded(panel, review, rules.window_months, rules.exclude_names)
     return average.sort_values(ascending=False, kind="stable").head(rules.most_traded)
 
 
@@ -129,7 +185,7 @@ def scores(
     if rules.eligibility.require_futures and futures is None:
         raise ValueError(f"no F&O list for {review.trade_date.date()}")
     score_date, month = review.score_date, review.score_date.to_period("M")
-    longest = max(h.months for h in rules.score.horizons)
+    longest = max([h.months for h in rules.score.horizons] + [rules.score.volatility_months])
     since_vol = score_date - pd.DateOffset(months=rules.score.volatility_months)
     since_break = score_date - pd.DateOffset(months=rules.eligibility.months_after_break)
     listed_by = score_date - pd.DateOffset(months=rules.eligibility.listed_months)
@@ -171,6 +227,9 @@ def scores(
     if len(rows) < 2:
         raise ValueError(f"fewer than two eligible shares on {score_date.date()}")
     table = pd.DataFrame(rows).set_index("symbol")
+    if rules.score.kind == "low_volatility":
+        table["score"] = 1 / table.volatility      # the calmest share ranks first
+        return table, left_out
     total = sum(h.weight for h in rules.score.horizons)
     combined = 0.0
     for h in rules.score.horizons:
@@ -201,20 +260,31 @@ def select(table: pd.DataFrame, held: set[str], rules: Selection) -> list[str]:
     return sorted(chosen, key=order.index)
 
 
-def weights(table: pd.DataFrame, chosen: list[str], rules: Weighting) -> pd.Series:
-    """Weights summing to one, none above the cap; the excess is shared among the rest."""
+def weights(
+    table: pd.DataFrame, chosen: list[str], rules: Weighting, turnover_floor: float | None = None,
+) -> pd.Series:
+    """Weights summing to one, none above its cap; the excess is shared among the rest."""
     picked = table.loc[chosen]
-    raw = (picked.score * picked.traded_value if rules.method == "score_times_traded_value"
-           else pd.Series(1.0, index=picked.index))
-    if len(raw) * rules.cap < 1 - 1e-12:
-        raise ValueError(f"{len(raw)} shares cannot fill the portfolio under a {rules.cap:.0%} cap")
+    if rules.method == "score_times_traded_value":
+        raw = picked.score * picked.traded_value
+    elif rules.method == "inverse_volatility":
+        raw = 1 / picked.volatility
+    else:
+        raw = pd.Series(1.0, index=picked.index)
+    limit = pd.Series(rules.cap, index=picked.index)
+    if rules.low_turnover_cap is not None:
+        if turnover_floor is None:
+            raise ValueError("no turnover floor was given for the low turnover cap")
+        limit[picked.traded_value < turnover_floor] = min(rules.cap, rules.low_turnover_cap)
+    if limit.sum() < 1 - 1e-12:
+        raise ValueError(f"{len(raw)} shares cannot fill the portfolio under their caps")
     out = raw / raw.sum()
     capped = pd.Series(False, index=out.index)
-    while (over := (out > rules.cap + 1e-12) & ~capped).any():
+    while (over := (out > limit + 1e-12) & ~capped).any():
         capped |= over
-        out[capped] = rules.cap
+        out[capped] = limit[capped]
         free = ~capped
         if not free.any():
             break
-        out[free] = raw[free] / raw[free].sum() * (1 - rules.cap * capped.sum())
+        out[free] = raw[free] / raw[free].sum() * (1 - limit[capped].sum())
     return out

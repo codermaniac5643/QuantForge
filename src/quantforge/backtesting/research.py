@@ -279,6 +279,19 @@ def _shown(value: float | None, metric: str) -> str:
     return f"{value:.2%}" if metric in _PERCENT else f"{value:.2f}"
 
 
+def rolling_windows(equity: pd.Series, held: pd.Series, years: int, per_year: int = 252) -> dict | None:
+    """How often a holding of `years` years beat the benchmark. Windows overlap, so they are not independent."""
+    steps = years * per_year
+    if len(equity) <= steps:
+        return None
+    ours = equity / equity.shift(steps) - 1
+    theirs = held / held.shift(steps) - 1
+    gap = (ours - theirs).dropna()
+    pace = ((1 + ours.dropna()) ** (1 / years) - 1)
+    return {"windows": int(len(gap)), "beat": float((gap > 0).mean()), "median_gap": float(gap.median()),
+            "worst_gap": float(gap.min()), "worst_pace": float(pace.min()), "median_pace": float(pace.median())}
+
+
 def evaluate(repo_root: Path, app_config: Path, folder: Path, data_dir: Path) -> str:
     """Write evaluation.md beside a run's report and return it."""
     research = load_research(app_config)
@@ -350,6 +363,18 @@ def evaluate(repo_root: Path, app_config: Path, folder: Path, data_dir: Path) ->
     lines += [f"| {y} | {v:.2%} | {theirs_by_year[y]:.2%} |"
               for y, v in yearly_returns(equity, capital).items()]
 
+    if convention.sampling == "daily":
+        lines += ["", "## Over longer holdings", "",
+                  "Every window of that length inside the run; windows overlap, so they are not independent.", "",
+                  "| Held for | Windows | Beat the benchmark | Median gap | Worst gap | Worst yearly pace | Median yearly pace |",
+                  "|---|---|---|---|---|---|---|"]
+        for years in (1, 3, 5):
+            found = rolling_windows(equity, held, years, convention.periods_per_year)
+            if found:
+                lines.append(
+                    f"| {years} year{'s' if years > 1 else ''} | {found['windows']} | {found['beat']:.0%} | "
+                    f"{found['median_gap']:+.1%} | {found['worst_gap']:+.1%} | {found['worst_pace']:+.1%} | "
+                    f"{found['median_pace']:+.1%} |")
     values = np.concatenate([[capital], equity.to_numpy(float)])
     if convention.sampling != "daily":
         raise ResearchError("evaluation needs daily figures")

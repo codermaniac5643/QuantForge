@@ -491,7 +491,9 @@ def backtest_group() -> None:
 
 def _ranking(rules_file: Path, config_file: Path, costs: str):
     try:
-        rules = ranking.RankingRules.model_validate_json(rules_file.read_text(encoding="utf-8"))
+        raw = json.loads(rules_file.read_text(encoding="utf-8"))
+        rules = (ranking.MixRules.load(rules_file) if "components" in raw
+                 else ranking.RankingRules.model_validate(raw))
         settings = json.loads(config_file.read_text(encoding="utf-8"))
         return rules, ranking_run.RankingExperiment.model_validate({**settings, "cost_profile": costs})
     except ValueError as e:
@@ -512,7 +514,7 @@ def rank_check_cmd(rules_file: Path, config_file: Path) -> None:
     rules, config = _ranking(rules_file, config_file, "not_used")
     data_dir = load_backtest_paths(BACKTEST_CONFIG).data_dir
     try:
-        prepared = ranking_run.prepare(
+        prepared = ranking_run.prepare_any(
             rules, config, data_dir, adjust.AdjustSettings(**_config()["nse_adjust"]), click.echo)
     except (DatasetError, ValueError) as e:
         raise click.ClickException(str(e)) from e

@@ -1,0 +1,15 @@
+{
+    "contract_id": "mix_momentum_lowvol",
+    "strategy_id": "mix_momentum_lowvol_50_50",
+    "variant": "stand_ins",
+    "title": "Half Momentum 30 rebuild, half Low Volatility 30 rebuild",
+    "spec_id": "none: a combination of two rebuilds; see docs/reviews/lowvol30_method_review.md",
+    "sources": [
+        "Owner approved 2026-12-06 (docs/planning/NEXT_STEPS_PLAN.md, steps 2 to 4)",
+        "Agent's choice, owner to confirm before any final test: each half is restored to 50% at every review of either strategy, so four times a year"
+    ],
+    "components": [
+        {"rules_file": "backtest_rankings/momentum30_rebuild.json", "weight": 0.5},
+        {"rules_file": "backtest_rankings/lowvol30_rebuild.json", "weight": 0.5}
+    ]
+}

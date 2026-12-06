@@ -99,6 +99,16 @@ def load_futures(data_dir: Path, changes: list) -> dict[pd.Timestamp, set[str]]:
     return {day: set(group.symbol) for day, group in table.groupby("date")}
 
 
+def load_headline_members(data_dir: Path, changes: list) -> dict[pd.Timestamp, set[str]]:
+    """The headline index's members on each date, under today's symbols."""
+    path = nse.root(data_dir) / "index_members.parquet"
+    if not path.is_file():
+        raise DatasetError("no index members: run `data nse members` first")
+    table = pd.read_parquet(path)
+    table["symbol"] = adjust.current_symbols(table.symbol, table.date, changes)
+    return {day: set(group.symbol) for day, group in table.groupby("date")}
+
+
 def prepare(
     rules: ranking.RankingRules, config: RankingExperiment, data_dir: Path,
     adjust_settings: adjust.AdjustSettings, progress: Callable[[str], None] = lambda m: None,
@@ -123,6 +133,8 @@ def prepare(
         target, columns=["date", "symbol", "high", "low", "close", "factor", "break_after"])
     futures = load_futures(data_dir, changes) if rules.eligibility.require_futures else {}
     first_seen = panel.groupby("symbol").date.min()
+    headline = (load_headline_members(data_dir, changes)
+                if any(w.needs_turnover_floor for w in rules.weighting) else {})
 
     held: dict[str, set[str]] = {w.method: set() for w in rules.weighting}
     targets: dict[str, dict] = {w.method: {} for w in rules.weighting}
@@ -141,8 +153,15 @@ def prepare(
         if len(chosen) < rules.selection.count:
             record["short"] = len(chosen)
         record["new"] = len(set(chosen) - held[main])
+        floor = None
+        if headline:
+            members = headline[review.score_date]
+            traded = ranking.average_traded(panel, review, rules.universe.window_months)
+            floor = float(traded.reindex(sorted(members)).dropna().min())
+            record["turnover_floor"] = round(floor)
         for w in rules.weighting:
-            targets[w.method][review.trade_date] = ranking.weights(table, chosen, w)
+            targets[w.method][review.trade_date] = ranking.weights(
+                table, chosen, w, floor if w.needs_turnover_floor else None)
             held[w.method] = set(chosen)
         record["picks"] = {s: round(float(v), 5) for s, v in targets[main][review.trade_date].items()}
         picks.append(record)
@@ -152,6 +171,52 @@ def prepare(
     if rules.eligibility.require_futures:
         hashes["futures"] = hashlib.sha256(fno_file.read_bytes()).hexdigest()
     return Prepared(prices, picks, targets, report, hashes)
+
+
+def prepare_mix(
+    rules: ranking.MixRules, config: RankingExperiment, data_dir: Path,
+    adjust_settings: adjust.AdjustSettings, progress: Callable[[str], None] = lambda m: None,
+) -> Prepared:
+    """Each component is prepared on its own; the shares are restored at every component review."""
+    if config.contract_id != rules.contract_id:
+        raise DatasetError(f"the experiment is for {config.contract_id!r}, not {rules.contract_id!r}")
+    parts = []
+    for component in rules.components:
+        own = config.model_copy(update={"contract_id": component.rules.contract_id})
+        progress(f"component {component.rules.contract_id}")
+        parts.append(prepare(component.rules, own, data_dir, adjust_settings, progress))
+    latest: list[pd.Series | None] = [None] * len(parts)
+    method = [next(iter(p.targets)) for p in parts]
+    dates = sorted({d for p, m in zip(parts, method) for d in p.targets[m]})
+    combined, picks, held = {}, [], set()
+    for day in dates:
+        for i, (p, m) in enumerate(zip(parts, method)):
+            if day in p.targets[m]:
+                latest[i] = p.targets[m][day]
+        if any(s is None for s in latest):
+            continue                                    # a component has not started
+        total = pd.concat([share * component.weight for component, share in zip(rules.components, latest)],
+                          axis=1).fillna(0.0).sum(axis=1)
+        combined[day] = total
+        names = set(total.index)
+        picks.append({"trade_date": str(day.date()), "new": len(names - held), "held": len(names),
+                      "picks": {s: round(float(v), 5) for s, v in total.items()}})
+        held = names
+    if not combined:
+        raise NoReview("no date on which every component has a target")
+    prices = pd.concat([p.prices for p in parts], ignore_index=True).drop_duplicates(["date", "symbol"])
+    adjustments = {k: [x for p in parts for x in p.adjustments.get(k, [])]
+                   for k in parts[0].adjustments if isinstance(parts[0].adjustments[k], list)}
+    hashes = {f"{c.rules.contract_id}_{k}": v for c, p in zip(rules.components, parts)
+              for k, v in p.hashes.items()}
+    return Prepared(prices, picks, {"mix": combined}, adjustments, hashes)
+
+
+def prepare_any(rules, config: RankingExperiment, data_dir: Path,
+                adjust_settings: adjust.AdjustSettings, progress: Callable[[str], None] = lambda m: None):
+    if isinstance(rules, ranking.MixRules):
+        return prepare_mix(rules, config, data_dir, adjust_settings, progress)
+    return prepare(rules, config, data_dir, adjust_settings, progress)
 
 
 def moves_while_held(result: PortfolioResult, adjustments: dict, end: pd.Timestamp) -> list[dict]:
@@ -168,7 +233,7 @@ def moves_while_held(result: PortfolioResult, adjustments: dict, end: pd.Timesta
 
 
 def run(
-    rules: ranking.RankingRules, config: RankingExperiment, *, repo_root: Path,
+    rules: ranking.RankingRules | ranking.MixRules, config: RankingExperiment, *, repo_root: Path,
     paths: BacktestPaths, app_config: Path, progress: Callable[[str], None] = lambda m: None,
 ) -> tuple[str, Path, dict]:
     app = json.loads(app_config.read_text(encoding="utf-8"))
@@ -176,8 +241,8 @@ def run(
     convention = Convention.model_validate(app["metric_conventions"][config.metric_convention])
     rules_dump, config_dump = rules.model_dump(mode="json"), config.model_dump(mode="json")
     guard(repo_root, app_config, rules_dump, config_dump, chosen.model_dump())
-    prepared = prepare(rules, config, paths.data_dir,
-                       adjust.AdjustSettings(**app["nse_adjust"]), progress)
+    prepared = prepare_any(rules, config, paths.data_dir,
+                           adjust.AdjustSettings(**app["nse_adjust"]), progress)
     settings = {"cost_profile": chosen.model_dump(), "metric_convention": convention.model_dump()}
     fingerprint = hashlib.sha256(_canonical(
         {"contract": rules_dump, "config": config_dump, "data": prepared.hashes,
@@ -188,13 +253,13 @@ def run(
         raise DatasetError(f"this exact run already exists: {final}")
 
     results: dict[str, PortfolioResult] = {}
-    for w in rules.weighting:
+    for method, targets in prepared.targets.items():
         for name, model in (("chosen", chosen), ("no_costs", CostModel(model="none"))):
-            progress(f"simulating {w.method}, {name}")
-            results[f"{w.method}/{name}"] = simulate(
-                prepared.prices, prepared.targets[w.method], config.starting_capital, model,
+            progress(f"simulating {method}, {name}")
+            results[f"{method}/{name}"] = simulate(
+                prepared.prices, targets, config.starting_capital, model,
                 pd.Timestamp(config.end), config.whole_shares)
-    main = f"{rules.weighting[0].method}/chosen"
+    main = f"{next(iter(prepared.targets))}/chosen"
     cases = {}
     for key, result in results.items():
         years = len(result.equity) / convention.periods_per_year
@@ -224,8 +289,9 @@ def run(
         lines.append(f"| {key} | {c['final_equity']:,.0f} | {c['annual_return']:.2%} | "
                      f"{c['max_drawdown']:.2%} | {sharpe} | {c['costs_paid']:,.0f} | "
                      f"{c['turnover_per_year']:.2f} |")
-    lines += ["", "## Reviews", "", "| Trade date | Universe | Eligible | New names |", "|---|---|---|---|"]
-    lines += [f"| {p['trade_date']} | {p['universe']} | {p['eligible']} | {p['new']} |" for p in prepared.picks]
+    lines += ["", "## Reviews", "", "| Trade date | Eligible | New names | Held |", "|---|---|---|---|"]
+    lines += [f"| {p['trade_date']} | {p.get('eligible', '-')} | {p['new']} | {len(p['picks'])} |"
+              for p in prepared.picks]
     lines += ["", f"## Large moves with no known cause while held: {len(odd)}", ""]
     lines += [f"- {m['date']} {m['symbol']}: {m['move']:+.1%}" for m in odd]
     report = "\n".join(lines) + "\n"

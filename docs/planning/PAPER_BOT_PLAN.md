@@ -1,6 +1,6 @@
 # Paper trading bot with agents: plan
 
-**Date:** 2026-12-05. **State:** step 1 built and checked (2026-12-05); steps 2 to 5 not built.
+**Date:** 2026-12-05. **State:** step 1 built and checked (2026-12-05); steps 2 to 5 not built. **The sector breakout was dropped from the bot by the owner on 2026-12-06.** Its step 1 replay (below) stays as a record.
 
 ## Standing of the strategies
 

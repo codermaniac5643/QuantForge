@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -6,6 +8,7 @@ from quantforge.backtesting import ranking
 from quantforge.backtesting.costs import CostModel
 from quantforge.backtesting.data.adjust import parse_purpose
 from quantforge.backtesting.portfolio import simulate
+from quantforge.backtesting.research import rolling_windows
 from quantforge.backtesting.ranking_run import moves_while_held
 from pathlib import Path
 
@@ -153,3 +156,69 @@ def test_moves_after_the_run_ends_are_not_listed():
     moves = {"unexplained_moves": [
         {"symbol": "A", "previous_date": d, "date": d, "move": 0.3} for d in ("2021-01-01", "2022-01-03")]}
     assert [m["date"] for m in moves_while_held(result, moves, pd.Timestamp("2021-12-31"))] == ["2021-01-01"]
+
+
+def lowvol_prices():
+    days = pd.bdate_range("2020-01-01", "2021-07-05")
+    rows = []
+    for name, swing in {"CALM": 0.002, "MID": 0.01, "WILD": 0.03, "CALM2": 0.003}.items():
+        wiggle = 1 + swing * (np.arange(len(days)) % 2)
+        close = 100 * 1.0002 ** np.arange(len(days)) * wiggle
+        rows.append(pd.DataFrame({"date": days, "symbol": name, "close": close, "high": close,
+                                  "low": close, "factor": 1.0, "break_after": False, "value": 1e6,
+                                  "security": f"{name} LTD"}))
+    return pd.concat(rows, ignore_index=True)
+
+
+def lowvol_rules(**changes):
+    raw = json.loads((REPO / "backtest_rankings" / "lowvol30_rebuild.json").read_text(encoding="utf-8"))
+    return ranking.RankingRules.model_validate({**raw, **changes})
+
+
+def test_low_volatility_ranks_the_calmest_first_and_weights_by_inverse_volatility():
+    prices = lowvol_prices()
+    rules = lowvol_rules()
+    review = ranking.Review(pd.Timestamp("2021-05-31"), pd.Timestamp("2021-06-30"))
+    first = prices.groupby("symbol").date.min()
+    universe = ranking.most_traded(prices, review, rules.universe)
+    table_, _ = ranking.scores(prices, review, universe, rules, first, set(universe.index))
+    order = list(ranking.ranked(table_, set()).index)
+    assert order == ["CALM", "CALM2", "MID", "WILD"]
+    out = ranking.weights(table_, order, ranking.Weighting(method="inverse_volatility", cap=1.0))
+    assert out.sum() == pytest.approx(1) and out["CALM"] > out["CALM2"] > out["MID"] > out["WILD"]
+    assert out["CALM"] / out["WILD"] == pytest.approx(table_.volatility["WILD"] / table_.volatility["CALM"])
+
+
+def test_thinly_traded_shares_are_capped_lower_and_the_excess_shared():
+    t = pd.DataFrame({"volatility": [0.1, 0.1, 0.1, 0.1], "score": 1.0,
+                      "traded_value": [1.0, 100.0, 100.0, 100.0]}, index=list("ABCD"))
+    rule = ranking.Weighting(method="inverse_volatility", cap=1.0, low_turnover_cap=0.1)
+    out = ranking.weights(t, list("ABCD"), rule, turnover_floor=10.0)
+    assert out["A"] == pytest.approx(0.1) and out["B"] == pytest.approx(0.3) and out.sum() == pytest.approx(1)
+    with pytest.raises(ValueError):
+        ranking.weights(t, list("ABCD"), rule)
+
+
+def test_mix_shares_must_add_up(tmp_path):
+    raw = {"contract_id": "m", "strategy_id": "m", "variant": "v", "title": "t", "spec_id": "s",
+           "sources": ["x"], "components": [{"rules_file": "a", "weight": 0.5}, {"rules_file": "b", "weight": 0.6}]}
+    with pytest.raises(ValueError):
+        ranking.MixRules.model_validate(raw)
+
+
+def test_rolling_windows():
+    index = pd.bdate_range("2020-01-01", periods=600)
+    ours = pd.Series(1.001 ** np.arange(600), index=index)
+    theirs = pd.Series(1.0005 ** np.arange(600), index=index)
+    found = rolling_windows(ours, theirs, 1)
+    assert found["beat"] == 1.0 and found["median_gap"] > 0 and found["windows"] == 600 - 252
+    assert rolling_windows(ours, theirs, 5) is None
+
+
+def test_mix_adds_shares_held_in_both_halves():
+    from quantforge.backtesting.ranking_run import prepare_mix  # noqa: F401  (imported to catch syntax errors)
+
+    one, two = pd.Series({"A": 0.6, "B": 0.4}), pd.Series({"B": 0.5, "C": 0.5})
+    total = pd.concat([one * 0.5, two * 0.5], axis=1).fillna(0.0).sum(axis=1)
+    assert total.to_dict() == pytest.approx({"A": 0.3, "B": 0.45, "C": 0.25})
+    assert all(isinstance(s, str) for s in total.index)

@@ -324,3 +324,27 @@ Pass marks, on the 2023-2026 figures: worst drawdown within 35%; yearly return, 
 This period has now been seen for both. Any later change to either strategy cannot be tested on it as unseen data.
 
 Runs: `momentum30_rebuild_final_9043b70ac314`, `..._f5057635ae47`, `century_india_final_6e7c239bc4bc`, `..._7970e2f1103e`. Freezes are in `research_log/freezes.jsonl`.
+
+## Low volatility and the half-and-half mix, 2011-2022 (run 2026-12-06)
+
+Set out beforehand in [the rule review](../reviews/lowvol30_method_review.md). Starting capital ₹10,00,000, price only (dividends left out), idle cash earns nothing. 2023 onwards not run. Benchmark: Nifty 200 with dividends.
+
+| | Yearly return | Worst drawdown | Sharpe | Return / drawdown | ₹10 lakh became | Pass marks |
+|---|---|---|---|---|---|---|
+| Low Volatility 30 rebuild, Dhan costs (from March 2011) | 10.73% | 34.31% | 0.75 | 0.31 | ₹32.5 lakh | 1 of 4 |
+| Low volatility, doubled costs | 10.56% | 34.42% | 0.74 | 0.31 | ₹31.9 lakh | 1 of 4 |
+| Nifty 200 with dividends (from March 2011) | 12.13% | 38.03% | 0.76 | 0.32 | ₹37.5 lakh | |
+| **Mix, Dhan costs** (from June 2011) | 12.28% | 32.76% | 0.79 | 0.37 | **₹37.0 lakh** | 3 of 4 |
+| Mix, doubled costs | 11.91% | 32.86% | 0.77 | 0.36 | ₹35.7 lakh | 2 of 4 |
+| Momentum rebuild, Dhan costs (from June 2011) | 13.90% | 35.62% | 0.77 | 0.39 | ₹43.6 lakh | 2 of 4 |
+| Nifty 200 with dividends (from June 2011) | 12.61% | 38.03% | 0.78 | 0.33 | ₹38.3 lakh | |
+
+Rolling windows, Dhan costs, share of windows beating the Nifty 200 held for 1 / 3 / 5 years: low volatility 44% / 21% / 7%; mix 37% / 37% / 17%. (Momentum over its longer run to 2026: 59% / 71% / 81%; not the same dates.)
+
+**Decision under the rule written beforehand:** neither candidate keeps its yearly return above the benchmark with doubled costs, so **neither goes to a final test**, and 2023-2026 was not run for them.
+
+What the mix did achieve: the worst fall dropped from 35.6% to 32.8% and the Sharpe ratio rose, at the cost of about 1.6 points a year of return.
+
+**Dividends decide this verdict.** The benchmark includes them and the strategies do not. On the Nifty 50, dividends were worth 1.4 points a year over the same dates (price index 10.66%, total return 12.02%). That is a rough size, not a result for these portfolios.
+
+Runs: `lowvol30_rebuild_2011_2022_6007be95745b`, `..._45b3543c7270`, `mix_momentum_lowvol_2011_2022_f74c83f43234`, `..._96990dc54d10`.
