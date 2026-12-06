@@ -222,3 +222,47 @@ def test_mix_adds_shares_held_in_both_halves():
     total = pd.concat([one * 0.5, two * 0.5], axis=1).fillna(0.0).sum(axis=1)
     assert total.to_dict() == pytest.approx({"A": 0.3, "B": 0.45, "C": 0.25})
     assert all(isinstance(s, str) for s in total.index)
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("DIV - RS 15 PER SH", 15.0), ("AGM/DIV-RS.2.5/- PER SHARE", 2.5), ("INT DIV RE 0.53 PER SHARE", 0.53),
+    ("AGM/DIV-RS 29.50/BONUS", 29.5), ("INTDIV - RS 3 / SPL DIV RS 5", 8.0), ("AGM/DIV-FIN 8.75+SPL 0.75", 9.5), ("AGM/DIV-RS 5/BONUS 1:1", 5.0), ("DIVIDEND-RS.4 PR SHARE", 4.0),
+])
+def test_dividend_amounts(text, expected):
+    from quantforge.backtesting.data.adjust import parse_dividend
+    assert parse_dividend(text) == pytest.approx(expected)
+
+
+def test_dividend_notices_without_an_amount_or_not_cash_dividends():
+    from quantforge.backtesting.data.adjust import parse_dividend
+    import math
+    assert math.isnan(parse_dividend("INTERIM DIVIDEND"))
+    for text in ("DIV/REDEMPTION", "DIV/STP", "BONUS 1:1", "ANNUAL GENERAL MEETING", "BUY BACK"):
+        assert parse_dividend(text) is None
+
+
+def test_a_corrected_ex_date_counts_one_dividend():
+    from quantforge.backtesting.data.adjust import AdjustSettings, dividend_table
+    settings = AdjustSettings(series=["EQ"], symbol_change_url="x", confirm_tolerance=0.25, confirm_below=0.8,
+                              large_move=0.2, dividend_revision_days=45, large_dividend=0.25)
+    notices = pd.DataFrame({
+        "symbol": ["A", "A", "A", "B"],
+        "ex_date": pd.to_datetime(["2020-05-17", "2020-05-24", "2021-05-20", "2020-05-20"]),
+        "file_date": pd.to_datetime(["2020-05-01", "2020-05-18", "2021-05-01", "2020-05-01"]),
+        "purpose": ["DIV - RS 5 PER SH", "DIV - RS 5 PER SH", "DIV - RS 5 PER SH", "INTERIM DIVIDEND"]})
+    table, report = dividend_table(notices, settings)
+    assert [(r.symbol, str(r.ex_date.date())) for r in table.itertuples()] == [("A", "2020-05-24"), ("A", "2021-05-20")]
+    assert report["merged_revisions"] == 1 and report["no_amount"][0]["symbol"] == "B"
+
+
+def test_dividends_go_to_whoever_held_before_the_ex_date():
+    prices = bars([("2021-01-01", "A", 11, 9, 10), ("2021-01-04", "A", 11, 9, 10), ("2021-01-05", "A", 11, 9, 10)])
+    prices["factor"] = [0.5, 1.0, 1.0]          # a 1 into 2 split on the 4th
+    pay = pd.DataFrame({"symbol": ["A"], "ex_date": pd.to_datetime(["2021-01-04"]), "amount": [2.0]})
+    result = simulate(prices, {pd.Timestamp("2021-01-01"): pd.Series({"A": 1.0})}, 100, FREE,
+                      pd.Timestamp("2021-01-05"), dividends=pay)
+    assert result.income.cash.iloc[0] == pytest.approx(10.0)      # 5 shares before the split (price 20), Rs 2 each
+    assert result.equity.iloc[-1] == pytest.approx(100 + 10)
+    late = simulate(prices, {pd.Timestamp("2021-01-04"): pd.Series({"A": 1.0})}, 100, FREE,
+                    pd.Timestamp("2021-01-05"), dividends=pay)
+    assert late.income.empty                                     # bought on the ex-date: no dividend

@@ -31,6 +31,7 @@ class PortfolioResult:
     trades: pd.DataFrame
     events: pd.DataFrame
     open_positions: pd.DataFrame          # shares as traded, at their last price
+    income: pd.DataFrame | None = None    # dividends received: date, asset, shares, amount, cash
 
 
 
@@ -48,6 +49,7 @@ def _cost(model: CostModel, shares: float, price: float) -> float:
 def simulate(
     prices: pd.DataFrame, targets: dict[pd.Timestamp, pd.Series], capital: float,
     model: CostModel, end: pd.Timestamp, whole_shares: bool = True, delisted_known: bool = True,
+    dividends: pd.DataFrame | None = None,
 ) -> PortfolioResult:
     """
     `prices`: date, symbol, high, low, close, factor, break_after (adjusted rows).
@@ -63,6 +65,15 @@ def simulate(
     before = prices[prices.date < start].groupby("symbol").tail(1)
     book = {r.symbol: _Share(r.close, r.factor) for r in before.itertuples()}
     rows = {day: group for day, group in prices[prices.date.isin(days)].groupby("date", sort=True)}
+
+    # a dividend is paid on its ex-date, or on the first day after it with prices
+    due: dict[pd.Timestamp, list[tuple[str, float]]] = {}
+    if dividends is not None and len(dividends):
+        slot = days.searchsorted(pd.DatetimeIndex(dividends.ex_date))
+        for position, row in zip(slot, dividends.itertuples()):
+            if position < len(days):
+                due.setdefault(days[position], []).append((row.symbol, float(row.amount)))
+    paid = []
 
     cash = float(capital)
     wanted: dict[str, float] = {}               # symbol -> money it should be worth
@@ -84,6 +95,13 @@ def simulate(
 
     for day in days:
         day_costs = 0.0
+        for symbol, amount in due.get(day, []):
+            held_before = book.get(symbol)
+            if held_before is not None and held_before.units > 0:
+                shares = held_before.units * held_before.factor
+                cash += shares * amount
+                paid.append({"date": day, "asset": symbol, "shares": shares, "amount": amount,
+                             "cash": shares * amount})
         today = {r.symbol: r for r in rows[day].itertuples()}
         locked: dict[str, int] = {}             # +1 locked up (no buying), -1 locked down
         for symbol, r in today.items():
@@ -162,4 +180,5 @@ def simulate(
     return PortfolioResult(
         frame.equity, frame.cash, frame.costs, pd.DataFrame(trades, columns=columns),
         pd.DataFrame(events, columns=["date", "asset", "event"]),
-        pd.DataFrame(held, columns=["asset", "units", "price", "value"]))
+        pd.DataFrame(held, columns=["asset", "units", "price", "value"]),
+        pd.DataFrame(paid, columns=["date", "asset", "shares", "amount", "cash"]))

@@ -88,7 +88,8 @@ class RankingSource:
         if not delisted_known:
             prices = prices[prices.date <= end]
         result = simulate(prices, targets, self.account.starting_capital, self.model, end,
-                          self.config.whole_shares, delisted_known)
+                          self.config.whole_shares, delisted_known,
+                          dividends=self.prepared.dividends)
         values = pd.DataFrame({"equity": result.equity, "cash": result.cash, "costs": result.costs})
         before = waiting.values[waiting.values.index < values.index[0]]
         notes = [f"{e.date.date()} {e.asset}: {e.event}"

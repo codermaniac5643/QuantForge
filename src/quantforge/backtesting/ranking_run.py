@@ -47,6 +47,7 @@ class RankingExperiment(BaseModel):
     cost_profile: str = Field(pattern=r"^[a-z0-9_]+$")   # asked on every run
     metric_convention: str
     whole_shares: bool
+    dividends: bool                    # count cash dividends from NSE's notices
     benchmark: Benchmark
 
 
@@ -61,6 +62,7 @@ class Prepared:
     targets: dict[str, dict]                # weighting method -> trade date -> weights
     adjustments: dict
     hashes: dict[str, str]
+    dividends: pd.DataFrame | None = None
 
 
 def _symbol_changes(data_dir: Path) -> tuple[bytes, bytes]:
@@ -167,10 +169,15 @@ def prepare(
         picks.append(record)
         progress(f"{record['trade_date']}: eligible {len(table)}, chosen {len(chosen)}, new {record['new']}")
     hashes = {"adjusted": hashlib.sha256(target.read_bytes()).hexdigest()}
+    dividends = None
+    if config.dividends:
+        paid = target.with_name(f"{target.stem}_dividends.parquet")
+        dividends = pd.read_parquet(paid)
+        hashes["dividends"] = hashlib.sha256(paid.read_bytes()).hexdigest()
     fno_file = nse.root(data_dir) / "fno" / "members.parquet"
     if rules.eligibility.require_futures:
         hashes["futures"] = hashlib.sha256(fno_file.read_bytes()).hexdigest()
-    return Prepared(prices, picks, targets, report, hashes)
+    return Prepared(prices, picks, targets, report, hashes, dividends)
 
 
 def prepare_mix(
@@ -209,7 +216,10 @@ def prepare_mix(
                    for k in parts[0].adjustments if isinstance(parts[0].adjustments[k], list)}
     hashes = {f"{c.rules.contract_id}_{k}": v for c, p in zip(rules.components, parts)
               for k, v in p.hashes.items()}
-    return Prepared(prices, picks, {"mix": combined}, adjustments, hashes)
+    paid = [p.dividends for p in parts if p.dividends is not None]
+    dividends = (pd.concat(paid, ignore_index=True).drop_duplicates(["symbol", "ex_date", "amount"])
+                 if paid else None)
+    return Prepared(prices, picks, {"mix": combined}, adjustments, hashes, dividends)
 
 
 def prepare_any(rules, config: RankingExperiment, data_dir: Path,
@@ -258,7 +268,7 @@ def run(
             progress(f"simulating {method}, {name}")
             results[f"{method}/{name}"] = simulate(
                 prepared.prices, targets, config.starting_capital, model,
-                pd.Timestamp(config.end), config.whole_shares)
+                pd.Timestamp(config.end), config.whole_shares, dividends=prepared.dividends)
     main = f"{next(iter(prepared.targets))}/chosen"
     cases = {}
     for key, result in results.items():
@@ -270,6 +280,7 @@ def run(
             "turnover_per_year": float(result.trades.value.abs().sum() / result.equity.mean() / years),
             "average_cash_share": float((result.cash / result.equity).mean()),
             "orders": int(len(result.trades)),
+            "dividends_received": 0.0 if result.income is None else float(result.income.cash.sum()),
         }
     odd = moves_while_held(results[main], prepared.adjustments, pd.Timestamp(config.end))
     metrics = {"main": main, "cases": cases,
@@ -279,16 +290,17 @@ def run(
 
     lines = [f"# {rules.title}", "", f"Run {run_id}, {config.start} to {config.end}, "
              f"capital {config.currency} {config.starting_capital:,.0f}, costs {config.cost_profile}", "",
-             "- PRICE ONLY: dividends are not counted",
+             "- DIVIDENDS: " + ("counted from NSE notices, before tax; cash earns nothing until invested"
+                                if config.dividends else "NOT counted (price only)"),
              "- STAND-INS: our own rebuild, not the index; see the rules file's sources",
              "- NOT CONTRACT-CHECKED against the spec", "- Idle cash earns nothing", "",
-             "| Case | Final capital | Yearly return | Worst drawdown | Sharpe | Costs paid | Turnover a year |",
-             "|---|---|---|---|---|---|---|"]
+             "| Case | Final capital | Yearly return | Worst drawdown | Sharpe | Costs paid | Dividends | Turnover a year |",
+             "|---|---|---|---|---|---|---|---|"]
     for key, c in cases.items():
         sharpe = "-" if c["sharpe_ratio"] is None else f"{c['sharpe_ratio']:.2f}"
         lines.append(f"| {key} | {c['final_equity']:,.0f} | {c['annual_return']:.2%} | "
                      f"{c['max_drawdown']:.2%} | {sharpe} | {c['costs_paid']:,.0f} | "
-                     f"{c['turnover_per_year']:.2f} |")
+                     f"{c['dividends_received']:,.0f} | {c['turnover_per_year']:.2f} |")
     lines += ["", "## Reviews", "", "| Trade date | Eligible | New names | Held |", "|---|---|---|---|"]
     lines += [f"| {p['trade_date']} | {p.get('eligible', '-')} | {p['new']} | {len(p['picks'])} |"
               for p in prepared.picks]

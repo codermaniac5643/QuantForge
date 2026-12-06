@@ -348,3 +348,54 @@ What the mix did achieve: the worst fall dropped from 35.6% to 32.8% and the Sha
 **Dividends decide this verdict.** The benchmark includes them and the strategies do not. On the Nifty 50, dividends were worth 1.4 points a year over the same dates (price index 10.66%, total return 12.02%). That is a rough size, not a result for these portfolios.
 
 Runs: `lowvol30_rebuild_2011_2022_6007be95745b`, `..._45b3543c7270`, `mix_momentum_lowvol_2011_2022_f74c83f43234`, `..._96990dc54d10`.
+
+## With dividends, 2011-2022 (run 2026-12-06)
+
+The rule is in [the dividend review](../reviews/dividends_review.md), written before these runs. Dividends come from NSE's notices, are counted before tax and sit in cash until the next review. ₹10,00,000 from 30 June 2011 to 30 December 2022. Benchmark: Nifty 200 with dividends.
+
+| | Yearly return | Worst drawdown | Sharpe | Return / drawdown | ₹10 lakh became | Dividends received | Pass marks |
+|---|---|---|---|---|---|---|---|
+| **Mix, Dhan costs** | 14.04% | 32.11% | 0.88 | 0.44 | **₹44.2 lakh** | ₹3.95 lakh | **4 of 4** |
+| Mix, doubled costs | 13.70% | 32.18% | 0.87 | 0.43 | ₹42.7 lakh | ₹3.86 lakh | 4 of 4 |
+| Momentum alone, Dhan costs | 15.32% | 35.49% | 0.84 | 0.43 | ₹50.1 lakh | ₹3.57 lakh | 3 of 4 |
+| Momentum alone, doubled costs | 14.86% | 35.34% | 0.82 | 0.42 | ₹47.9 lakh | ₹3.46 lakh | 3 of 4 |
+| Nifty 200 with dividends | 12.61% | 38.03% | 0.78 | 0.33 | ₹38.3 lakh | | |
+
+By period, mix with Dhan costs: design 12.66% and 18.2% fall against the index's 11.31% and 22.5%; validation 16.69% and 32.1% against 15.08% and 38.0%.
+
+Rolling windows, mix with Dhan costs, share of windows beating the Nifty 200: 1 year 54%, 3 years 78%, 5 years 91% (doubled costs: 49%, 70%, 82%). Momentum alone: 66%, 86%, 97%.
+
+**Dividend check.** The traded-value-weighted dividend yield of the Nifty 50 members from the parsed notices averaged 1.48% a year over 2011-2025 against 1.35% for the gap between the index's total-return and price versions, and tracks it year by year. 1,939 dividends were counted for the Nifty 50 companies; 17 notices had no amount, 50 no ex-date, and 22 were merged as corrected ex-dates. The full lists are in the adjusted-prices reports.
+
+**Decision under the rule written beforehand:** the mix meets every condition, so it **qualifies for a final test**. Momentum alone misses the 35% limit (35.49%) and its 2023-2026 was already run. No final test has been run yet. Caveat: half the mix is the momentum strategy, so the mix's 2023-2026 is not fully unseen.
+
+Runs: `momentum30_rebuild_2011_2022_div_02a977e95146`, `..._4dd8f280315b`, `mix_momentum_lowvol_2011_2022_div_396ec6e5d948`, `..._a24630dea43e`.
+
+## Final period for the mix: set out before running (2026-12-06)
+
+Owner's instruction: freeze the half-and-half mix and run 2023 to 4 December 2026 once, with Dhan costs and doubled costs, accepting that half of it (the momentum strategy) was already seen. Dividends counted, before tax. Run continuously from June 2011 so holdings carry into 2023. Benchmark: Nifty 200 with dividends. Experiment `mix_momentum_lowvol_final_div`.
+
+Pass marks, on the figures from the end of 2022 to the last day: worst drawdown within 35%; yearly return, Sharpe ratio and return / drawdown each above the benchmark's. Nothing is changed and rerun after seeing them.
+
+## Final period for the mix: result (run 2026-12-06)
+
+₹10,00,000 at the end of 2022, to 4 December 2026, dividends counted before tax, Nifty 200 with dividends as the benchmark.
+
+| | Yearly return | Worst drawdown | Sharpe | Return / drawdown | ₹10 lakh became | Pass marks |
+|---|---|---|---|---|---|---|
+| **Mix, Dhan costs** | 16.30% | 22.84% | 1.06 | 0.714 | **₹17.9 lakh** | **4 of 4** |
+| Mix, doubled costs | 16.02% | 22.96% | 1.04 | 0.698 | ₹17.7 lakh | 3 of 4 |
+| Nifty 200 with dividends | 12.67% | 17.80% | 0.95 | 0.712 | ₹15.8 lakh | |
+
+By calendar year, mix with Dhan costs against the index: 2023 40.3% / 24.7%, 2024 18.1% / 14.7%, 2025 6.4% / 9.6%, 2026 (to 4 December) 1.6% / 1.1%.
+
+**Verdict under the marks written beforehand:** passes all four with Dhan costs; with doubled costs it misses return / drawdown (0.698 against 0.712).
+
+Read it with care:
+- The return / drawdown mark passes with Dhan costs by 0.002, which is a tie, not a win.
+- The mix fell further than the index in this period (22.8% against 17.8%), though it stayed far inside 35%.
+- The gain came from 2023 and 2024. In 2025 it trailed the index.
+- Half the mix is the momentum strategy, whose 2023-2026 had already been seen, so this is not a fully unseen test.
+- Over the whole run from June 2011 (₹10 lakh became ₹79.1 lakh with Dhan costs), the mix beat the Nifty 200 in 57% of 1-year, 83% of 3-year and 94% of 5-year windows.
+
+Runs: `mix_momentum_lowvol_final_div_70217cf56581` (Dhan costs), `mix_momentum_lowvol_final_div_19dcec58bb5a` (doubled). Freezes are in `research_log/freezes.jsonl`. This period has now been seen for the mix.

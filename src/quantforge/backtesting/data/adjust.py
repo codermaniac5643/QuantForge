@@ -34,6 +34,11 @@ _SPLIT = re.compile(r"SPL[A-Z]*[^0-9]{0,12}?R[SE]\.?\s*(\d+(?:\.\d+)?)\s*(?:/-)?
 _BONUS = re.compile(r"\bBON(?:US)?\s*-?\s*(\d+)\s*:\s*(\d+)")
 _RIGHTS = re.compile(r"\bR(?:IGHTS?|GHTS?|HTS?)\s*:?\s*(\d+)\s*:\s*(\d+)(?:.*?(?:PREM[A-Z]*|PRM|PERM)\s*@?\s*R[SE]\.?\s*(\d+(?:\.\d+)?))?")
 _BREAK = re.compile(r"DE-?MERGER|SCHEME|SCHM|SCH OF|SCH ?AGMT|AMALG|AMLGM|ARRANGEMENT|CAPITAL RED")
+_AMOUNT = re.compile(r"R[SE]\.?\s*(\d+(?:\.\d+)?)")
+_AFTER_DIV = re.compile(r"DIV[A-Z\s\-.]*?(\d+(?:\.\d+)?)")
+_FOLLOWS = re.compile(r"(?:SPL|SPECIAL|FIN|FINAL|INT|INTERIM)\b")
+_NUMBER = re.compile(r"(\d+(?:\.\d+)?)")
+_NOT_A_DIVIDEND = re.compile(r"REDEMPTION|STP\b|DE-?MERGER|SCHEME|CAPITAL RED|BUY ?BACK|\bPREF")
 _HINT = re.compile(r"\bBON(?!D)|BONUS|SPLIT|SPLT|FVSPL|FV SPL|\bRIGHTS?\b|\bRGHTS\b|CONSOL")
 
 
@@ -46,6 +51,8 @@ class AdjustSettings(BaseModel):
     confirm_tolerance: float = Field(gt=0, lt=1)     # how far the price may be from the notice
     confirm_below: float = Field(gt=0, le=1)         # factors under this must be confirmed
     large_move: float = Field(gt=0)                  # unexplained moves beyond this are listed
+    dividend_revision_days: int = Field(ge=0)       # the same amount this close is one dividend
+    large_dividend: float = Field(gt=0)             # a dividend this share of the price is listed
     # {symbol, ex_date, factor, source[, is_split]}
     overrides: list[dict] = Field(default_factory=list)
 
@@ -78,6 +85,67 @@ def parse_purpose(purpose: str) -> Notice:
     if _HINT.search(text) and not notice.factors and notice.rights is None:
         notice.unread = True
     return notice
+
+
+def parse_dividend(purpose: str) -> float | None:
+    """
+    Rupees per share paid by a cash dividend notice. None: not a dividend.
+    NaN: a dividend whose amount is not in the wording.
+    """
+    text = " ".join(str(purpose).upper().split())
+    if "DIV" not in text or _NOT_A_DIVIDEND.search(text):
+        return None
+    amounts, in_dividend = [], False
+    for part in re.split(r"[/&+,]|\bAND\b", text):
+        part = part.strip()
+        if "DIV" in part:
+            in_dividend = True
+            found = _AMOUNT.search(part) or _AFTER_DIV.search(part)
+        elif in_dividend and _FOLLOWS.match(part):
+            found = _NUMBER.search(part)               # "+SPL 0.75" after a dividend
+        else:
+            in_dividend, found = False, None
+        if found:
+            amounts.append(float(found[1]))
+    return float(sum(amounts)) if amounts else float("nan")
+
+
+def dividend_table(notices: pd.DataFrame, settings: AdjustSettings) -> tuple[pd.DataFrame, dict]:
+    """(symbol, ex_date, amount) of every dividend counted, and what was left out."""
+    rows = notices[notices.symbol != ""].copy()
+    rows["amount"] = rows.purpose.map(parse_dividend)
+    dividends = rows[rows.amount.notna() | rows.purpose.str.upper().str.contains("DIV", na=False)
+                     & ~rows.purpose.str.upper().str.contains(_NOT_A_DIVIDEND, na=False)]
+    report: dict = {"no_amount": [], "no_ex_date": 0, "merged_revisions": 0, "large": []}
+    unknown = dividends[~(dividends.amount > 0)]
+    dated = dividends[dividends.amount > 0]
+    report["no_ex_date"] = int(dated.ex_date.isna().sum())
+    dated = dated.dropna(subset=["ex_date"])
+    counted_days = set(zip(dated.symbol, dated.ex_date))
+    for r in unknown.drop_duplicates(["symbol", "ex_date", "purpose"]).itertuples():
+        if (r.symbol, r.ex_date) not in counted_days:
+            report["no_amount"].append({"symbol": r.symbol, "ex_date": str(r.ex_date)[:10], "purpose": r.purpose})
+    use = dated.sort_values(["symbol", "amount", "ex_date", "file_date"])
+    use = use.drop_duplicates(["symbol", "ex_date", "amount"], keep="last")
+    gap = use.groupby(["symbol", "amount"]).ex_date.diff().dt.days
+    group = (gap.isna() | (gap > settings.dividend_revision_days)).cumsum()
+    kept = use.sort_values("file_date").groupby(group.reindex(use.sort_values("file_date").index)).tail(1)
+    report["merged_revisions"] = int(len(use) - len(kept))
+    table = kept[["symbol", "ex_date", "amount"]].sort_values(["ex_date", "symbol"], ignore_index=True)
+    return table, report
+
+
+def flag_large_dividends(table: pd.DataFrame, prices: pd.DataFrame, limit: float) -> list[dict]:
+    """Dividends worth more than `limit` of the price the day before: kept, but listed."""
+    if table.empty:
+        return []
+    closes = prices[["symbol", "date", "raw_close"]].astype({"date": "datetime64[ns]"}).sort_values("date")
+    joined = pd.merge_asof(table.astype({"ex_date": "datetime64[ns]"}).sort_values("ex_date"), closes,
+                           left_on="ex_date", right_on="date",
+                           by="symbol", allow_exact_matches=False)
+    big = joined[joined.amount / joined.raw_close > limit]
+    return [{"symbol": r.symbol, "ex_date": str(r.ex_date)[:10], "amount": r.amount,
+             "close_before": r.raw_close} for r in big.itertuples()]
 
 
 def parse_symbol_changes(raw: bytes) -> list[tuple[str, str, pd.Timestamp]]:
@@ -292,7 +360,16 @@ def build_adjusted(
                            pd.concat(notice_parts, ignore_index=True), settings,
                            parse_face_values(securities) if securities else None)
     report["members"] = sorted(members)
+    dividends, dividend_report = dividend_table(pd.concat(notice_parts, ignore_index=True), settings)
+    dividends = dividends[dividends.symbol.isin(members)].reset_index(drop=True)
+    dividend_report["large"] = flag_large_dividends(dividends, table, settings.large_dividend)
+    dividend_report["counted"] = int(len(dividends))
+    dividend_report["no_amount"] = [d for d in dividend_report["no_amount"] if d["symbol"] in members]
+    report["dividends"] = dividend_report
     target = root(data_dir) / "adjusted" / f"{name}.parquet"
+    dividend_buffer = io.BytesIO()
+    dividends.to_parquet(dividend_buffer, index=False)
+    _write_atomic(target.with_name(f"{name}_dividends.parquet"), dividend_buffer.getvalue())
     buffer = io.BytesIO()
     table.to_parquet(buffer, index=False)
     _write_atomic(target, buffer.getvalue())

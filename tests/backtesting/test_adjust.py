@@ -14,7 +14,7 @@ from quantforge.backtesting.data.adjust import (
 from quantforge.backtesting.data.nse import parse_day
 
 SETTINGS = AdjustSettings(series=["EQ", "BE"], symbol_change_url="https://x", confirm_tolerance=0.25,
-                          confirm_below=0.8, large_move=0.2)
+                          confirm_below=0.8, large_move=0.2, dividend_revision_days=45, large_dividend=0.25)
 
 
 @pytest.mark.parametrize("purpose, factors", [

@@ -317,6 +317,8 @@
         "confirm_tolerance": 0.25,
         "confirm_below": 0.8,
         "large_move": 0.2,
+        "dividend_revision_days": 45,
+        "large_dividend": 0.25,
         "overrides": [
             {
                 "symbol": "INFY",
