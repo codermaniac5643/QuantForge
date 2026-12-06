@@ -30,6 +30,8 @@ class PortfolioResult:
     costs: pd.Series
     trades: pd.DataFrame
     events: pd.DataFrame
+    open_positions: pd.DataFrame          # shares as traded, at their last price
+
 
 
 @dataclass
@@ -45,9 +47,13 @@ def _cost(model: CostModel, shares: float, price: float) -> float:
 
 def simulate(
     prices: pd.DataFrame, targets: dict[pd.Timestamp, pd.Series], capital: float,
-    model: CostModel, end: pd.Timestamp, whole_shares: bool = True,
+    model: CostModel, end: pd.Timestamp, whole_shares: bool = True, delisted_known: bool = True,
 ) -> PortfolioResult:
-    """`prices`: date, symbol, high, low, close, factor, break_after (adjusted rows)."""
+    """
+    `prices`: date, symbol, high, low, close, factor, break_after (adjusted rows).
+    `delisted_known`: a backtest sees that a share is never priced again. Going
+    day by day nobody can, so pass False: the order waits and is reported.
+    """
     if not targets:
         raise ValueError("no review dates")
     start = min(targets)
@@ -101,8 +107,10 @@ def simulate(
             share = book.get(symbol)
             if share is None or math.isnan(share.close):
                 continue
-            gone = day > last_day[symbol]
+            gone = delisted_known and day > last_day[symbol]
             if symbol not in today and not (gone and share.units > 0):
+                if not delisted_known:
+                    events.append({"date": day, "asset": symbol, "event": "no price: order waiting"})
                 continue
             price = share.close / share.factor
             gap = wanted[symbol] - share.units * share.close
@@ -148,6 +156,10 @@ def simulate(
 
     frame = pd.DataFrame(curve, columns=["date", "equity", "cash", "costs"]).set_index("date")
     columns = ["date", "asset", "units", "price", "value", "cost", "reason"]
+    held = [{"asset": s, "units": share.units * share.factor, "price": share.close / share.factor,
+             "value": share.units * share.close}
+            for s, share in sorted(book.items()) if share.units > 0]
     return PortfolioResult(
         frame.equity, frame.cash, frame.costs, pd.DataFrame(trades, columns=columns),
-        pd.DataFrame(events, columns=["date", "asset", "event"]))
+        pd.DataFrame(events, columns=["date", "asset", "event"]),
+        pd.DataFrame(held, columns=["asset", "units", "price", "value"]))

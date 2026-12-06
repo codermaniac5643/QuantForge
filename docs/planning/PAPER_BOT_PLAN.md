@@ -1,6 +1,6 @@
 # Paper trading bot with agents: plan
 
-**Date:** 2026-12-05. **State:** proposed, nothing built.
+**Date:** 2026-12-05. **State:** step 1 built and checked (2026-12-05); steps 2 to 5 not built.
 
 ## Standing of the strategies
 
@@ -29,3 +29,33 @@ Neither passed its final test ([results](../spec/BACKTEST_RUNS.md)). The bot run
 1. Daily spending limit for the agents' language-model calls, and which model.
 2. Starting paper capital for each strategy.
 3. Where the bot runs: this Mac (must stay awake) or a server.
+
+## Step 1: what was built
+
+```bash
+quantforge backtest paper open <id> <rules or contract file> --config <experiment> --costs <profile> --capital <amount> --start <date>
+quantforge backtest paper advance <id> --through <date>
+quantforge backtest paper replay  <id> --through <date>   # one day at a time, then compared with a backtest
+quantforge backtest paper status  <id>
+```
+
+Records are under `paper_accounts/` (not in git). Trades come from the backtest's own engines. A record only grows: if rerunning gives a different past, nothing is written.
+
+Replay of 2022, ₹10,00,000, Dhan costs: both match a backtest of the same days in fills, daily values and holdings.
+
+| Account | Days | Fills | Costs paid | ₹10 lakh became | Index with dividends |
+|---|---|---|---|---|---|
+| Momentum, from 31 Dec 2021 | 249 | 118 | ₹5,207 | ₹9.17 lakh | Nifty 200: ₹10.49 lakh |
+| Sector breakout, from 1 Jan 2022 | 247 | 1,163 | ₹43,281 | ₹8.94 lakh | Nifty 50: ₹10.41 lakh |
+
+The replay found that the contract engine never trades on the last day of its data. Paper accounts now fill that day's closing orders; backtests are unchanged.
+
+## Found in step 1, to handle in step 2 or later
+
+| Gap | Why it matters |
+|---|---|
+| The ranking strategy needs to know that today is the last trading day of June or December | Needs NSE's holiday calendar |
+| A demerger is seen only after its ex-date | The backtest sells the day before; live needs announced dates |
+| A share with no price is not assumed delisted | The order waits and is reported; someone must close it |
+| A replay cuts off prices but does not rebuild adjustments day by day | It does not prove each notice was public on that day |
+| The sector strategy trades index levels in fractions | Real instruments (ETFs, whole units) are not chosen. 183 of its 2022 orders were under ₹1,000, each sale paying the flat fee |

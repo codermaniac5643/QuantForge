@@ -278,7 +278,12 @@ def _without(order: Order, account: _Account, date, decided, stopped: np.ndarray
 def simulate(
     market: Market, decide: Decide, *, fill_mode: str, costs: CostModel,
     starting_capital: float, held_without_price: str, resting_stop: RestingStop | None = None,
+    fill_last_bar: bool = False,
 ) -> SimulationResult:
+    """
+    `fill_last_bar`: orders filled at the signal close are also filled on the last
+    bar. A backtest leaves them out; a paper account is always on its last bar.
+    """
     _check_inputs(market, fill_mode, starting_capital, held_without_price, resting_stop is not None)
     dates = market.close.index
     assets = [str(c) for c in market.close.columns]
@@ -363,7 +368,7 @@ def simulate(
                         account.entry_price.copy(), account.entry_weight.copy(), stopped.copy())
             order = _checked(decide(view), len(assets), date)
             if order is not None:
-                if bar == len(dates) - 1:
+                if bar == len(dates) - 1 and not (fill_last_bar and fill_mode == "signal_close"):
                     current = np.where(np.isnan(order.targets), 0.0, order.targets)
                     for i in np.flatnonzero(~np.isnan(order.targets) & ((current != 0) | (account.units != 0))):
                         account.event(date, date, i, "rejected_end_of_data",

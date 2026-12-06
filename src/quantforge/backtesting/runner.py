@@ -57,6 +57,7 @@ def _convention(app_config: Path, name: str) -> Convention:
 
 def _simulate(
     contract: StrategyContract, config: ExperimentConfig, data: Assembled, mode: str, costs,
+    fill_last_bar: bool = False,
 ) -> tuple[SimulationResult, pd.DataFrame]:
     strategy = ContractStrategy(
         contract, data.fields, frequency=data.frequency, trading_dates=data.trading.index,
@@ -67,7 +68,7 @@ def _simulate(
     result = simulate(market, strategy, fill_mode=mode, costs=costs,
                       starting_capital=config.starting_capital,
                       held_without_price=config.held_without_price,
-                      resting_stop=strategy.resting_stop)
+                      resting_stop=strategy.resting_stop, fill_last_bar=fill_last_bar)
     return result, strategy.exposure
 
 
@@ -87,6 +88,21 @@ def _checks(
     if main.status == "RUINED":
         notes.append(f"RUINED on {main.equity.index[-1].date()}: equity gone, the run stopped there")
     return notes + data.warnings
+
+
+def simulate_contract(
+    contract: StrategyContract, config: ExperimentConfig, *, spec: dict, spec_status: str,
+    repo_root: Path, paths: BacktestPaths, app_config: Path, fill_last_bar: bool = False,
+) -> SimulationResult:
+    """One simulation with the chosen costs and the contract's timing. Saves and logs nothing."""
+    check = check_contract(contract, spec, spec_status, repo_root)
+    if check.state is not ContractState.READY:
+        problems = check.errors + check.clarifications + check.missing_capabilities
+        raise RunError(f"contract is {check.state.value}: {'; '.join(problems)}")
+    thresholds = Thresholds(**json.loads(app_config.read_text(encoding="utf-8"))["checks"])
+    data = assemble(contract, config, paths.data_dir, thresholds)
+    model = load_cost_profile(app_config, config.cost_profile)
+    return _simulate(contract, config, data, config.fill_mode or contract.fill.mode, model, fill_last_bar)[0]
 
 
 def run_backtest(

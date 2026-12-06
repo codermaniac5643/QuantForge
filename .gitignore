@@ -36,6 +36,7 @@ scratch/temp.md
 # Backtest data and output (local only)
 market_data/
 backtest_results/
+paper_accounts/
 
 # Local editor/agent settings
 .claude/

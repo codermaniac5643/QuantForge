@@ -50,6 +50,10 @@ class RankingExperiment(BaseModel):
     benchmark: Benchmark
 
 
+class NoReview(DatasetError):
+    """No review date with enough history lies in the range."""
+
+
 @dataclass
 class Prepared:
     prices: pd.DataFrame
@@ -108,7 +112,7 @@ def prepare(
     days = pd.DatetimeIndex(panel.date.unique()).sort_values()
     found = ranking.reviews(days, rules, config.start, config.end)
     if not found:
-        raise DatasetError("no review date in the range has enough history")
+        raise NoReview("no review date in the range has enough history")
     universes = [ranking.most_traded(panel, r, rules.universe) for r in found]
     union = set().union(*(u.index for u in universes))
     progress(f"{len(found)} reviews, {len(union)} shares ever in the universe; adjusting prices")

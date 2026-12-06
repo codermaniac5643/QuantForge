@@ -97,6 +97,10 @@ The engine runs on whatever bars it is given. A monthly strategy run on daily pr
 | US market bought once and held, 1926-07 to 2024-03 | Engine equity equals direct compounding of the returns; 9.64% a year, 17.12% volatility, 84.1% maximum drawdown |
 | 48 industries rebalanced daily with borrowing and costs (a speed test, not a strategy) | 25,710 bars, 1.18 million trades, about 3 seconds; books reconciled on every bar |
 
+## Paper accounts
+
+Simulated accounts that follow either engine: see [the bot plan](../planning/PAPER_BOT_PLAN.md).
+
 ## Ranking strategies (changing stock list)
 
 ```bash

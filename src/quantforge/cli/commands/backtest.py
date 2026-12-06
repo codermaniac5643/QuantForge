@@ -51,6 +51,7 @@ from quantforge.database.models.backtest import BacktestRunRecord
 from quantforge.database.models.paper import PaperRecord  # noqa: F401 — FK
 from quantforge.database.repositories.backtest import BacktestRunRepository
 from quantforge.database.repositories.strategy import StrategyRepository
+from quantforge.cli.commands.paper import paper_group
 
 
 BACKTEST_CONFIG = Path("config") / "backtest.json"
@@ -701,3 +702,6 @@ def research_evaluate_cmd(run_id: str) -> None:
         click.echo(research.evaluate(Path.cwd(), BACKTEST_CONFIG, _run_folder(run_id), paths.data_dir))
     except ValueError as e:
         raise click.ClickException(str(e)) from e
+
+
+backtest_group.add_command(paper_group)

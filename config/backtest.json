@@ -1,4 +1,7 @@
 {
+    "paper": {
+        "accounts_dir": "paper_accounts"
+    },
     "paths": {
         "contracts_dir": "backtest_contracts",
         "results_dir": "backtest_results",
