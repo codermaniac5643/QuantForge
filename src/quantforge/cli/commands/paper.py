@@ -33,6 +33,8 @@ def _accounts_dir() -> Path:
 def _read(definition: str, experiment: str) -> tuple[str, object, dict]:
     raw = json.loads(Path(definition).read_text(encoding="utf-8"))
     settings = json.loads(Path(experiment).read_text(encoding="utf-8"))
+    if "components" in raw:
+        return "ranking", ranking.MixRules.load(definition), settings
     if "score" in raw:
         return "ranking", ranking.RankingRules.model_validate(raw), settings
     return "contract", load_contract(Path(definition)), settings

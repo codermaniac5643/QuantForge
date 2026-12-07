@@ -46,7 +46,7 @@ def _daily_dates(data_dir: Path) -> list[pd.Timestamp]:
 
 class RankingSource:
     def __init__(
-        self, account: PaperAccount, rules: ranking.RankingRules, experiment: dict, *,
+        self, account: PaperAccount, rules: ranking.RankingRules | ranking.MixRules, experiment: dict, *,
         paths: BacktestPaths, app_config: Path, through: date,
         progress: Callable[[str], None] = lambda m: None,
     ) -> None:
@@ -58,11 +58,11 @@ class RankingSource:
         if self.dates[-1] < pd.Timestamp(through):
             raise PaperError(f"prices end on {self.dates[-1].date()}: update the daily files first")
         try:
-            self.prepared = ranking_run.prepare(
+            self.prepared = ranking_run.prepare_any(
                 rules, self.config, paths.data_dir, adjust.AdjustSettings(**app["nse_adjust"]), progress)
         except ranking_run.NoReview:
             self.prepared = None
-        self.method = rules.weighting[0].method
+        self.method = next(iter(self.prepared.targets)) if self.prepared else None
 
     def days(self, through: date) -> list[date]:
         return [d.date() for d in self.dates
