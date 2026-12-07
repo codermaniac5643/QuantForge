@@ -152,6 +152,39 @@ class StrategyExtractionLLMConfig(BaseModel):
     )
 
 
+# --- Agents LLM Config ---
+# The paper-bot agent's model and its spending limit per day. Separate from the
+# research and extraction settings so a runaway agent cannot touch their budgets.
+
+
+class AgentTokenPrices(BaseModel):
+    input: float = Field(ge=0)
+    output: float = Field(ge=0)
+
+
+class AgentDailyBudget(BaseModel):
+    max_spend_usd_per_day: float = Field(gt=0)
+    warn_at_usd_per_day: float = Field(gt=0)
+    auto_recharge: bool = False
+
+
+class AgentLimits(BaseModel):
+    max_input_tokens: int = 8000
+    max_output_tokens: int = 800
+    max_retries: int = 2
+
+
+class AgentsLLMConfig(BaseModel):
+    enabled: bool
+    provider: ProviderConfig
+    pricing_usd_per_million_tokens: AgentTokenPrices
+    budget: AgentDailyBudget
+    limits: AgentLimits = Field(default_factory=AgentLimits)
+    timezone: str                      # the day the limit resets on
+    spend_log: str                     # append-only record of every call, relative to the project root
+    chars_per_token_estimate: float = Field(gt=0)   # for the check before a call; low is cautious
+
+
 # --- Loader ---
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -190,3 +223,11 @@ def load_strategy_llm_config(config_dir: Path) -> StrategyExtractionLLMConfig:
             "Add provider, budget, and limits settings for the strategy phase."
         )
     return StrategyExtractionLLMConfig(**block)
+
+
+def load_agents_llm_config(config_dir: Path) -> AgentsLLMConfig:
+    """Load the ``agents`` block from ``llm.json``."""
+    block = _load_json(config_dir / "llm.json").get("agents")
+    if block is None:
+        raise ValueError("llm.json is missing an 'agents' block.")
+    return AgentsLLMConfig(**block)

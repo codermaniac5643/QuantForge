@@ -264,6 +264,29 @@ def signals_cmd() -> None:
                 click.echo(f"  note: {note}")
 
 
+@paper_group.command("llm-spend")
+@click.option("--days", default=7, show_default=True, help="How many days back to list.")
+def llm_spend_cmd(days: int) -> None:
+    """What the agent's language model has cost, against the daily limit."""
+    from quantforge.config.loader import load_agents_llm_config
+    from quantforge.llm.daily_budget import DailySpendGuard, SpendLogError
+
+    try:
+        config = load_agents_llm_config(Path("config"))
+        guard = DailySpendGuard(config, Path.cwd() / config.spend_log)
+        today = guard.today()
+        click.echo(f"model {config.provider.model} ({'on' if config.enabled else 'OFF'}); "
+                   f"limit ${today.limit_usd:.4f} a day, resets at midnight {config.timezone}")
+        for back in range(days):
+            day = today.day - timedelta(days=back)
+            spent = guard.spend_on(day)
+            marker = "" if spent.spent_usd < config.budget.warn_at_usd_per_day else "  (past the warning level)"
+            click.echo(f"  {day}: ${spent.spent_usd:.4f} in {spent.calls} calls{marker}")
+        click.echo(f"left today: ${today.remaining_usd:.4f}")
+    except (ValueError, SpendLogError, OSError) as error:
+        raise click.ClickException(str(error)) from error
+
+
 @paper_group.command("status")
 @click.argument("account_id")
 def status_cmd(account_id: str) -> None:

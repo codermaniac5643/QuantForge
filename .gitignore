@@ -37,6 +37,7 @@ scratch/temp.md
 market_data/
 backtest_results/
 paper_accounts/
+agent_spend/
 
 # Local editor/agent settings
 .claude/

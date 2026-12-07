@@ -54,6 +54,17 @@ The new bot decides at the close of a review day and trades at the next trading 
 
 Checked on the mix, 2011-2022, with dividends and Dhan costs: fills at the next open gave **14.00% a year against 14.04%**, and ₹10 lakh became ₹43.97 lakh against ₹44.16 lakh. The replay of 2022 for a ₹25 lakh paper account matches a backtest on every fill, daily value and holding; the review orders of 30 December wait for the next open, as they should.
 
+### The agent's daily spending limit
+
+Built in `llm/daily_budget.py`; settings in the `agents` block of `config/llm.json` (model, prices, limit, time zone, and the record file, which is not in git).
+
+- Every call goes through one guard. The agent has no other way to reach a model.
+- It is a hard stop. Before a call, the most it could cost (its estimated input plus its full allowed output) is added to what was spent today; if that passes the limit, the call is not made. After a call, its real token counts are recorded in an append-only file, so the limit holds across the morning run and every chat.
+- The day resets at midnight in `Asia/Kolkata`. There is no automatic top-up.
+- A damaged record stops all calls instead of being skipped. Switched off (`enabled: false`) is the starting state.
+- The limit is $0.17 a day, about ₹15 at ₹90 to the dollar (an assumption). Because the check uses an estimate of input size, one call can pass the limit by the estimate's error, which is cents of a cent.
+- `quantforge backtest paper llm-spend` shows today's spend and the last week.
+
 ## What the agent maintains
 
 The agent keeps every account running as its strategy's backtest rules say. It is not there to improve them.
@@ -137,7 +148,7 @@ Accepted as suggested:
 | Chat | Terminal first |
 
 | AI model | **GPT-5.4 nano** through the owner's existing OpenAI key, one line to switch in `config/llm.json` (block `agents`, off until the agents exist). OpenAI's price: $0.20 in and $1.25 out per million tokens. Reports are written by code at no cost; the model is used only for wording and chat |
-| AI spending limit | About ₹15 a day (about $0.17 at ₹90 to the dollar, an assumption), a hard stop with no auto-recharge. The existing guard has a total limit only; a per-day limit is still to build |
+| AI spending limit | About ₹15 a day (about $0.17 at ₹90 to the dollar, an assumption), a hard stop with no auto-recharge. **Built** (below): the existing guard had a total limit only |
 
 ## Step 1: what was built
 
