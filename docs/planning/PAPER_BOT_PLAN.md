@@ -1,7 +1,7 @@
 # Paper trading bot with agents: plan
 
 **Audience:** the project owner, and agents continuing the work.
-**Updated:** 2026-12-07. **State:** step 1 built and checked; step 2 started (the paper account now follows the mix); steps 3 to 5 not built. The sector breakout was dropped from the bot by the owner on 2026-12-06.
+**Updated:** 2026-12-07. **State:** steps 1 and 2 built and checked; steps 3 to 5 not built. The sector breakout was dropped from the bot by the owner on 2026-12-06.
 
 ## Standing of the strategies
 
@@ -27,10 +27,50 @@ Paper trading is now the only unseen test, since 2023-2026 has been seen for eve
 | # | Step | Needs | State |
 |---|---|---|---|
 | 1 | Paper ledger: account, simulated fills with Dhan costs, daily value; replay of past days | Nothing new | **Built** |
-| 2 | Daily signals: update data, work out what each strategy holds today | NSE holiday calendar; a daily update command | **Started:** accounts follow the mix and its 2022 replay matches a backtest. Still to build: the calendar, the daily update, review-day signals |
+| 2 | Daily update and signals: bring data up to the last finished day, advance every account, say when the next review is | NSE holiday calendar; a daily update command | **Built** (below). Accounts follow the mix; the calendar matches all 229 trading days of 2026 |
 | 3 | Live prices over the Upstox websocket, reconnecting after drops; stale prices flagged | Owner's Upstox API app; market hours | Not built |
 | 4 | Agents and chat (design below) | Spending limit; a risk overlay in the engine | Not built |
 | 5 | Frontend | Steps 1 to 4 | Separate plan |
+
+## Step 2: what was built
+
+```bash
+quantforge backtest data calendar fetch           # NSE's holiday list (Upstox publishes it without a login)
+quantforge backtest data calendar check --year 2026
+quantforge backtest paper update                  # run each morning
+quantforge backtest paper update --skip-accounts  # data only
+quantforge backtest paper signals                 # where each account stands, and its next review
+```
+
+`paper update` stops at the first step that fails and advances no account on partial data. Steps: calendar, NSE daily files up to yesterday, read them, index members, symbol changes and face values (old copies are kept), F&O lists for review dates, then every open account. A full run with nothing new took 14 seconds.
+
+- **Why the morning:** NSE's files for a day appear after the close, so the bot works on the last finished day. Live prices (step 3) add watching during the day.
+- **Review days:** a review month counts as finished on its last trading day when the calendar says so, so the review is made on that evening's files, not a month later. The calendar knows only years whose holidays are published (currently 2026); for any other year it says so and guesses weekdays.
+- **Replay accounts** from step 1 were moved to `paper_accounts/_replays/`.
+
+## What each agent maintains
+
+An agent keeps its strategy running as the backtest rules say. It is not there to improve them.
+
+| Duty | What it means | Who decides |
+|---|---|---|
+| Data | The daily files, calendar, F&O lists and corporate action notices are current; gaps or odd values are raised, never patched | Code checks; agent reports |
+| Review days | On each review day: the new list, which names enter and leave, orders, costs and why | Code computes; agent explains |
+| Corporate actions | Splits, bonuses, demergers, delistings and symbol changes in held shares are handled by the confirmed rules, and each case is listed | Code; agent lists open cases |
+| Ledger | Holdings, cash, dividends and costs match the strategy's own record every day; a mismatch freezes the account | Code; agent alerts |
+| Risk | Fall from peak, biggest holdings, cash share, days since the last review, against the owner's limits | Code measures; agent warns |
+| Settings | The versioned settings file, with every chat change logged and confirmed | Code validates; owner confirms |
+| Exam record | Day count, results against the benchmark on the pre-written pass marks, and the number of tuning changes | Code; agent reports |
+| Reports | A daily summary and a review-day report, every number tied to a saved fact | Agent writes |
+| Incidents | A stale price, failed download or odd move: what happened, what was done, what is waiting | Agent logs |
+
+What differs by strategy:
+
+- **Momentum:** reviews in June and December; ranks about 160 eligible shares by six- and twelve-month return for the risk taken; keeps 30 with a buffer.
+- **Low volatility:** reviews every quarter; ranks by one-year volatility; weights each share by one over its volatility, with the 3% cap for thinly traded names.
+- **Mix:** restores the 50/50 split at every review of either strategy and nets orders; it also watches the two halves for drifting apart.
+
+It must never place or change a trade, edit rules, or treat an announcement as an instruction.
 
 ## Agents and chat (design, for the owner to approve)
 
@@ -72,14 +112,22 @@ The model writes explanations and summaries and turns chat into structured chang
 8. **Chat must stay honest.** When asked "how would this do", the agent answers only with labelled backtest figures and their limits.
 9. **Start chat in the terminal**, then move it into the frontend.
 
-## Open decisions (owner)
+## Decisions (owner, 2026-12-07)
 
-1. Daily spending limit for the agents' language-model calls, and which model.
-2. Starting paper capital (suggested ₹25 lakh for the mix).
-3. Where the bot runs: this Mac (must stay awake) or a server.
-4. On review days: the bot proposes the new list and applies it at the close unless the owner vetoes, or it waits for approval.
-5. Whether to run the control accounts (suggested yes).
-6. Whether chat starts in the terminal (suggested yes).
+Accepted as suggested:
+
+| # | Decision |
+|---|---|
+| Capital | ₹25 lakh simulated for the mix |
+| Where it runs | This Mac for now |
+| Fill price | **The next trading day's open**, not the review day's close, with the gap against the backtest's close fills reported. Not built yet: the engine fills at the close today |
+| Review days | The bot proposes the new list and waits for the owner's approval, with a reminder |
+| Chat changes | The three tiers; lowering risk applies on confirm, raising it waits for the next review day and needs a written reason |
+| Comparison accounts | Momentum alone, low volatility alone and a plain Nifty 200 holding |
+| Forward exam | Written down before the account starts: Nifty 200 with dividends, the same four marks, checkpoints at 6 and 12 months |
+| Chat | Terminal first |
+
+**Still open: the AI model and its spending limit.** The owner wants it cheap. See the cost note in the owner's reply of 2026-12-07: routine reports written by code at no cost, a small cheap model only for wording and chat, and a hard daily cap.
 
 ## Step 1: what was built
 

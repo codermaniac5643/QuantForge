@@ -49,6 +49,7 @@ class RankingSource:
         self, account: PaperAccount, rules: ranking.RankingRules | ranking.MixRules, experiment: dict, *,
         paths: BacktestPaths, app_config: Path, through: date,
         progress: Callable[[str], None] = lambda m: None,
+        last_day_of: Callable[[pd.Period], pd.Timestamp | None] | None = None,
     ) -> None:
         self.account, self.through = account, through
         self.config = ranking_run.RankingExperiment.model_validate(_settings(account, experiment, through))
@@ -59,7 +60,8 @@ class RankingSource:
             raise PaperError(f"prices end on {self.dates[-1].date()}: update the daily files first")
         try:
             self.prepared = ranking_run.prepare_any(
-                rules, self.config, paths.data_dir, adjust.AdjustSettings(**app["nse_adjust"]), progress)
+                rules, self.config, paths.data_dir, adjust.AdjustSettings(**app["nse_adjust"]), progress,
+                last_day_of)
         except ranking_run.NoReview:
             self.prepared = None
         self.method = next(iter(self.prepared.targets)) if self.prepared else None

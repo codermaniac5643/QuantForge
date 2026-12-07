@@ -20,6 +20,7 @@ from __future__ import annotations
 import io
 import json
 import re
+from datetime import date
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -320,6 +321,27 @@ def compare_returns(ours: pd.Series, reference: pd.Series, limit: float) -> list
     return [{"date": str(d.date()), "ours": round(float(both.ours.pct_change()[d]), 4),
              "reference": round(float(both.reference.pct_change()[d]), 4)}
             for d in gap.index[gap.abs() > limit]]
+
+
+def refresh_reference(data_dir: Path, settings: AdjustSettings, get, today: date | None = None) -> list[str]:
+    """
+    Download NSE's symbol-change list and securities list again, check that they
+    read, and replace the saved copies. Returns the names whose content changed.
+    """
+    today, changed = today or date.today(), []
+    for name, url, parse in (("symbolchange.csv", settings.symbol_change_url, parse_symbol_changes),
+                             ("securities.csv", settings.securities_url, parse_face_values)):
+        status, body = get(url)
+        if status != 200:
+            raise DatasetError(f"{name}: HTTP {status}")
+        parse(body)
+        path = root(data_dir) / name
+        if not path.is_file() or path.read_bytes() != body:
+            if path.is_file():      # keep what a past run was built from
+                _write_atomic(root(data_dir) / "reference_history" / f"{name}.{today:%Y%m%d}", path.read_bytes())
+            _write_atomic(path, body)
+            changed.append(name)
+    return changed
 
 
 def build_adjusted(

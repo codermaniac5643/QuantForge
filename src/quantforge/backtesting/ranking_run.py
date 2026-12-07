@@ -114,6 +114,7 @@ def load_headline_members(data_dir: Path, changes: list) -> dict[pd.Timestamp, s
 def prepare(
     rules: ranking.RankingRules, config: RankingExperiment, data_dir: Path,
     adjust_settings: adjust.AdjustSettings, progress: Callable[[str], None] = lambda m: None,
+    last_day_of: Callable[[pd.Period], pd.Timestamp | None] | None = None,
 ) -> Prepared:
     if config.contract_id != rules.contract_id:
         raise DatasetError(f"the experiment is for {config.contract_id!r}, not {rules.contract_id!r}")
@@ -122,7 +123,7 @@ def prepare(
     progress("reading daily tables")
     panel = load_panel(data_dir, rules.universe.series, changes)
     days = pd.DatetimeIndex(panel.date.unique()).sort_values()
-    found = ranking.reviews(days, rules, config.start, config.end)
+    found = ranking.reviews(days, rules, config.start, config.end, last_day_of)
     if not found:
         raise NoReview("no review date in the range has enough history")
     universes = [ranking.most_traded(panel, r, rules.universe) for r in found]
@@ -183,6 +184,7 @@ def prepare(
 def prepare_mix(
     rules: ranking.MixRules, config: RankingExperiment, data_dir: Path,
     adjust_settings: adjust.AdjustSettings, progress: Callable[[str], None] = lambda m: None,
+    last_day_of: Callable[[pd.Period], pd.Timestamp | None] | None = None,
 ) -> Prepared:
     """Each component is prepared on its own; the shares are restored at every component review."""
     if config.contract_id != rules.contract_id:
@@ -191,7 +193,7 @@ def prepare_mix(
     for component in rules.components:
         own = config.model_copy(update={"contract_id": component.rules.contract_id})
         progress(f"component {component.rules.contract_id}")
-        parts.append(prepare(component.rules, own, data_dir, adjust_settings, progress))
+        parts.append(prepare(component.rules, own, data_dir, adjust_settings, progress, last_day_of))
     latest: list[pd.Series | None] = [None] * len(parts)
     method = [next(iter(p.targets)) for p in parts]
     dates = sorted({d for p, m in zip(parts, method) for d in p.targets[m]})
@@ -223,10 +225,11 @@ def prepare_mix(
 
 
 def prepare_any(rules, config: RankingExperiment, data_dir: Path,
-                adjust_settings: adjust.AdjustSettings, progress: Callable[[str], None] = lambda m: None):
+                adjust_settings: adjust.AdjustSettings, progress: Callable[[str], None] = lambda m: None,
+                last_day_of: Callable[[pd.Period], pd.Timestamp | None] | None = None):
     if isinstance(rules, ranking.MixRules):
-        return prepare_mix(rules, config, data_dir, adjust_settings, progress)
-    return prepare(rules, config, data_dir, adjust_settings, progress)
+        return prepare_mix(rules, config, data_dir, adjust_settings, progress, last_day_of)
+    return prepare(rules, config, data_dir, adjust_settings, progress, last_day_of)
 
 
 def moves_while_held(result: PortfolioResult, adjustments: dict, end: pd.Timestamp) -> list[dict]:

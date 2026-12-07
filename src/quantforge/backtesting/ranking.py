@@ -10,6 +10,7 @@ score date, the F&O list of its trade date and notices known by then.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
@@ -137,8 +138,16 @@ class Review:
     trade_date: pd.Timestamp      # last trading day of the trade month
 
 
-def reviews(days: pd.DatetimeIndex, rules: RankingRules, start: date, end: date) -> list[Review]:
-    """Reviews whose trade date lies in the range and that have a full year behind them."""
+def reviews(
+    days: pd.DatetimeIndex, rules: RankingRules, start: date, end: date,
+    last_day_of: Callable[[pd.Period], pd.Timestamp | None] | None = None,
+) -> list[Review]:
+    """
+    Reviews whose trade date lies in the range and that have a full year behind them.
+    A month counts as finished when a later day exists in the data. For the newest
+    month the data cannot say, so `last_day_of` (the trading calendar) is asked:
+    on the last trading day itself the review is made.
+    """
     series = pd.Series(days, index=days)
     ends = series.groupby(days.to_period("M")).max()
     longest = max([h.months for h in rules.score.horizons] + [rules.score.volatility_months])
@@ -147,7 +156,9 @@ def reviews(days: pd.DatetimeIndex, rules: RankingRules, start: date, end: date)
         if month.month not in rules.schedule.trade_months or not (
                 pd.Timestamp(start) <= trade <= pd.Timestamp(end)):
             continue
-        if days.max().to_period("M") <= month:
+        if days.max().to_period("M") <= month and not (
+                month == days.max().to_period("M") and last_day_of is not None
+                and last_day_of(month) == days.max()):
             continue                                    # the month has not finished
         if month - 1 not in ends.index or month - 1 - longest not in ends.index:
             continue                                    # not enough history yet

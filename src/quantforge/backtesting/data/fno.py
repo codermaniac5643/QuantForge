@@ -46,8 +46,14 @@ class FnoSettings:
     review_months: list[int]
 
 
-def review_dates(data_dir: Path, settings: FnoSettings) -> list[date]:
-    """The last trading day of each finished review month, from the daily tables."""
+def review_dates(
+    data_dir: Path, settings: FnoSettings,
+    last_day_of: Callable[[pd.Period], pd.Timestamp | None] | None = None,
+) -> list[date]:
+    """
+    The last trading day of each finished review month, from the daily tables. The
+    newest month counts when the trading calendar says its last day is the newest day.
+    """
     files = sorted((nse.root(data_dir) / "daily").glob("*.parquet"))
     if not files:
         raise DatasetError("no daily price tables: run `data nse build` first")
@@ -58,7 +64,8 @@ def review_dates(data_dir: Path, settings: FnoSettings) -> list[date]:
     return [
         day.date() for month, day in last.items()
         if month.month in settings.review_months and day >= start
-        and newest.to_period("M") > month           # the month has finished
+        and (newest.to_period("M") > month           # the month has finished
+             or (last_day_of is not None and last_day_of(month) == day == newest))
     ]
 
 
@@ -141,13 +148,14 @@ def fetch(
     data_dir: Path, settings: FnoSettings, limits: nse.NseSettings, get: nse.Getter,
     sleep: Callable[[float], None] = time.sleep,
     progress: Callable[[str], None] = lambda message: None,
+    last_day_of: Callable[[pd.Period], pd.Timestamp | None] | None = None,
 ) -> dict:
     """
     Fetch every review date not yet saved, then rebuild the members table from the
     saved files. Failed dates are retried, up to the configured number of restarts,
     unless a whole pass changes nothing. Safe to run again.
     """
-    dates = review_dates(data_dir, settings)
+    dates = review_dates(data_dir, settings, last_day_of)
     failed: dict[str, str] = {}
     stopped = None
     with nse._single_run(data_dir):

@@ -27,7 +27,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from quantforge.backtesting import research
 from quantforge.backtesting.costs import load_cost_profile
 from quantforge.backtesting import ranking, ranking_run
-from quantforge.backtesting.data import adjust, fno, members, minutes, niftyindices, nse, upstox
+from quantforge.backtesting.data import adjust, calendar, fno, members, minutes, niftyindices, nse, upstox
 from quantforge.backtesting.data.checks import Thresholds, check_against_contract, check_data
 from quantforge.backtesting.data.sources import fetch
 from quantforge.backtesting.data.store import DatasetError, DatasetInfo, list_datasets, load_dataset
@@ -283,6 +283,52 @@ def data_check_cmd(dataset_id: str, contract_file: Path | None) -> None:
             for item in items:
                 click.echo(f"  - {item}")
     if report.errors:
+        sys.exit(1)
+
+
+@data_group.group("calendar")
+def calendar_group() -> None:
+    """NSE trading calendar."""
+
+
+def _calendar_settings() -> calendar.CalendarSettings:
+    return calendar.CalendarSettings(**_config()["calendar"])
+
+
+@calendar_group.command("fetch")
+def calendar_fetch_cmd() -> None:
+    """Fetch NSE's holiday list. Safe to run again; earlier years are kept."""
+    data_dir = load_backtest_paths(BACKTEST_CONFIG).data_dir
+    settings = _calendar_settings()
+    getter = nse.http_getter(nse.NseSettings(**{**_config()["nse_bhavcopy"], "timeout_seconds": 30,
+                                                "max_bytes": 2_000_000}))
+    try:
+        calendar.fetch(data_dir, settings, getter)
+        known = sorted(calendar.Calendar.load(data_dir, settings).known_years)
+    except DatasetError as e:
+        raise click.ClickException(str(e)) from e
+    click.echo(f"holidays known for: {', '.join(map(str, known))}")
+
+
+@calendar_group.command("check")
+@click.option("--year", required=True, type=int)
+def calendar_check_cmd(year: int) -> None:
+    """Compare the calendar with the daily price files already saved."""
+    import pandas as pd
+
+    data_dir = load_backtest_paths(BACKTEST_CONFIG).data_dir
+    loaded = calendar.Calendar.load(data_dir, _calendar_settings())
+    if loaded is None:
+        raise click.ClickException("no calendar: run `data calendar fetch` first")
+    table = nse.root(data_dir) / "daily" / f"{year}.parquet"
+    if not table.is_file():
+        raise click.ClickException(f"no daily table for {year}")
+    days = {d.date() for d in pd.to_datetime(pd.read_parquet(table, columns=["date"]).date.unique())}
+    found = loaded.disagreements(days, year, max(days))
+    click.echo(f"{year}: {len(days)} trading days in the files; {len(found)} differences")
+    for line in found:
+        click.echo(f"  {line}")
+    if found:
         sys.exit(1)
 
 

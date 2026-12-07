@@ -295,6 +295,14 @@
             "nifty200_quality_30": "Nifty200 Quality 30"
         }
     },
+    "calendar": {
+        "url": "https://api.upstox.com/v2/market/holidays",
+        "exchange": "NSE",
+        "folder": "calendar",
+        "min_entries_per_year": 10,
+        "attempts": 3,
+        "retry_wait_seconds": 5
+    },
     "nse_fno": {
         "url_templates": [
             "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/{yyyy}/{MON}/fo{ddMONyyyy}bhav.csv.zip",

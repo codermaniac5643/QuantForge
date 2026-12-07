@@ -165,3 +165,14 @@ A stock counts as available in F&O on a date if that day's F&O file lists a stoc
 A saved date is not asked for again. A file whose rows carry another date is rejected, a refusal (HTTP 401 or 403) stops the run, and dates that keep failing are listed for the next run.
 
 Run on 2026-12-05: 33 of 33 dates (30 June 2010 to 30 June 2026), 135 to 224 stocks per date. Every symbol has a price row on the same date. Of the 200 most traded stocks on those dates, 129 to 181 had futures. A stock being phased out of F&O is still counted while its last contracts are listed.
+
+## Trading calendar
+
+```bash
+quantforge backtest data calendar fetch
+quantforge backtest data calendar check --year 2026
+```
+
+Source: the holiday list Upstox publishes for NSE (no login), kept by date in `market_data/calendar/holidays.json`. Weekends count only when an entry says NSE is open (special sessions). The list covers the current year, and a year counts as known only with at least `min_entries_per_year` entries (`config/backtest.json`, block `calendar`); any other year is reported as unknown, never assumed.
+
+Checked on 2026-12-07 against the saved daily files: 229 trading days in 2026, no differences, including the Sunday sessions. NSE's terms of use have not been read.

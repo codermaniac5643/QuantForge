@@ -8,7 +8,7 @@ Simulated money only: nothing here talks to a broker.
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import click
@@ -45,14 +45,24 @@ def _hash(parsed, settings: dict, costs: str) -> str:
                             load_cost_profile(_config_path(), costs).model_dump())
 
 
+def _calendar():
+    from quantforge.backtesting.data import calendar
+
+    return calendar.Calendar.load(load_backtest_paths(_config_path()).data_dir,
+                                  calendar.CalendarSettings(**json.loads(
+                                      _config_path().read_text(encoding="utf-8"))["calendar"]))
+
+
 def _source(account: paper.PaperAccount, through: date):
     kind, parsed, settings = _read(account.definition, account.experiment)
     if _hash(parsed, settings, account.cost_profile) != account.rules_hash:
         raise paper.PaperError("the rules, settings or costs changed since the account was opened")
     paths = load_backtest_paths(_config_path())
     if kind == "ranking":
+        known = _calendar()
         return RankingSource(account, parsed, settings, paths=paths, app_config=_config_path(),
-                             through=through, progress=click.echo)
+                             through=through, progress=click.echo,
+                             last_day_of=known.last_day_of if known else None)
     from quantforge.cli.commands.backtest import load_spec
 
     spec, status = load_spec(parsed.strategy_id)
@@ -136,6 +146,122 @@ def replay_cmd(account_id: str, through: datetime) -> None:
     if differences:
         raise click.ClickException("differs from the backtest:\n  " + "\n  ".join(differences))
     click.echo("matches the backtest of the same days: fills, daily values and holdings")
+
+
+def _accounts() -> list[tuple[Path, paper.PaperAccount]]:
+    base = _accounts_dir()
+    if not base.is_dir():
+        return []
+    return [paper.load_account(base, p.name) for p in sorted(base.iterdir()) if (p / "account.json").is_file()]
+
+
+def _review_months(account: paper.PaperAccount) -> list[int]:
+    _, parsed, _ = _read(account.definition, account.experiment)
+    parts = [c.rules for c in parsed.components] if hasattr(parsed, "components") else [parsed]
+    return sorted({m for p in parts if hasattr(p.schedule, "trade_months") for m in p.schedule.trade_months})
+
+
+@paper_group.command("update")
+@click.option("--skip-accounts", is_flag=True, help="Update the data only.")
+def update_cmd(skip_accounts: bool) -> None:
+    """
+    Bring the data up to the last finished trading day, then every open account.
+    Run it in the morning: a day's NSE files appear after the close. It stops at
+    the first step that fails and advances no account on partial data.
+    """
+    import pandas as pd
+
+    from quantforge.backtesting.data import adjust, calendar, fno, members, nse
+    from quantforge.backtesting.data.store import DatasetError
+    from quantforge.cli.commands import backtest as b
+
+    config, paths = json.loads(_config_path().read_text(encoding="utf-8")), load_backtest_paths(_config_path())
+    data_dir, today = paths.data_dir, date.today()
+    limits = nse.NseSettings(**config["nse_bhavcopy"])
+
+    def step(name: str, action):
+        click.echo(f"\n== {name}")
+        try:
+            return action()
+        except (DatasetError, ValueError, OSError) as error:
+            raise click.ClickException(f"stopped at '{name}': {error}\nNo account was advanced.") from error
+
+    settings = calendar.CalendarSettings(**config["calendar"])
+    getter = nse.http_getter(nse.NseSettings(**{**config["nse_bhavcopy"], "timeout_seconds": 30,
+                                                "max_bytes": 2_000_000}))
+    step("trading calendar", lambda: calendar.fetch(data_dir, settings, getter))
+    known = calendar.Calendar.load(data_dir, settings)
+    saved = nse.load_checkpoint(data_dir)["files"]
+    start = date.fromisoformat(max(saved)) - timedelta(days=14) if saved else date(2010, 1, 1)
+
+    def download():
+        report = nse.download_until_done(data_dir, start, today - timedelta(days=1), limits,
+                                         nse.http_getter(limits), today, progress=click.echo)
+        if report.stopped or (report.failed and not report.retryable):
+            raise DatasetError(report.stopped or f"{len(report.failed)} days failed")
+        click.echo(f"downloaded {report.downloaded}, already had {report.already_had}")
+
+    step("NSE daily files", download)
+    step("read the files", lambda: nse.build(data_dir, limits.max_bytes, progress=click.echo))
+    step("index members", lambda: members.build_members(data_dir, config["nifty50_members"]["series"],
+                                                        config["nifty50_members"]["expected_counts"]))
+    step("symbol changes and face values", lambda: click.echo(
+        f"changed: {adjust.refresh_reference(data_dir, adjust.AdjustSettings(**config['nse_adjust']), getter) or 'none'}"))
+    report = step("F&O lists", lambda: fno.fetch(
+        data_dir, fno.FnoSettings(**config["nse_fno"]), limits, nse.http_getter(limits),
+        progress=click.echo, last_day_of=known.last_day_of if known else None))
+    if report["missing"]:
+        raise click.ClickException(f"F&O lists missing for {', '.join(report['missing'])}; "
+                                   "run again later. No account was advanced.")
+    newest = max(pd.read_parquet(f, columns=["date"]).date.max()
+                 for f in sorted((nse.root(data_dir) / "daily").glob("*.parquet")))
+    through = newest.date()
+    click.echo(f"\ndata runs through {through}")
+    if skip_accounts:
+        return
+    failed = 0
+    for folder, account in _accounts():
+        done = paper.load_ledger(folder)["through"]
+        if done and date.fromisoformat(done) >= through:
+            click.echo(f"{account.account_id}: already through {done}")
+            continue
+        try:
+            added = paper.advance(folder, _source(account, through), through)
+        except (ValueError, DatasetError) as error:
+            failed += 1
+            click.echo(f"{account.account_id}: NOT advanced: {error}")
+            continue
+        click.echo(f"{account.account_id}: +{len(added['values'])} days, +{len(added['fills'])} fills")
+    if failed:
+        raise click.ClickException(f"{failed} account(s) were not advanced")
+
+
+@paper_group.command("signals")
+def signals_cmd() -> None:
+    """For each account: where it stands and when its next review is."""
+    known = _calendar()
+    if known is None:
+        raise click.ClickException("no calendar: run `quantforge backtest data calendar fetch` first")
+    today = date.today()
+    for folder, account in _accounts():
+        ledger = paper.load_ledger(folder)
+        click.echo(f"\n{account.account_id} (SIMULATED), recorded through {ledger['through'] or 'nothing yet'}")
+        months = _review_months(account)
+        if not months:
+            click.echo("  trades on its own daily signals; no fixed review day")
+        for ahead in range(0, 130):
+            month_start = date(today.year + (today.month - 1 + ahead // 30) // 12,
+                               (today.month - 1 + ahead // 30) % 12 + 1, 1)
+            if month_start.month in months:
+                day, certain = known.last_trading_day(month_start.year, month_start.month)
+                if day >= today:
+                    click.echo(f"  next review: close of {day}"
+                               + ("" if certain else " (holidays for that year not published: a guess)")
+                               + "; the new list is computed from that day's files, available the next morning")
+                    break
+        if ledger["notes"]:
+            for note in ledger["notes"]:
+                click.echo(f"  note: {note}")
 
 
 @paper_group.command("status")
