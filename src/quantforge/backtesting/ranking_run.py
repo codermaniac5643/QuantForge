@@ -21,6 +21,8 @@ from datetime import date
 from pathlib import Path
 
 import pandas as pd
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from quantforge.backtesting import ranking
@@ -48,6 +50,7 @@ class RankingExperiment(BaseModel):
     metric_convention: str
     whole_shares: bool
     dividends: bool                    # count cash dividends from NSE's notices
+    fill: Literal["close", "next_open"]   # the owner's choice: the review day's close, or the next day's open
     benchmark: Benchmark
 
 
@@ -133,7 +136,7 @@ def prepare(
     target, report = adjust.build_adjusted(
         data_dir, settings, symbol_bytes, securities, chosen=union, name=rules.contract_id)
     prices = pd.read_parquet(
-        target, columns=["date", "symbol", "high", "low", "close", "factor", "break_after"])
+        target, columns=["date", "symbol", "open", "high", "low", "close", "factor", "break_after"])
     futures = load_futures(data_dir, changes) if rules.eligibility.require_futures else {}
     first_seen = panel.groupby("symbol").date.min()
     headline = (load_headline_members(data_dir, changes)
@@ -271,7 +274,8 @@ def run(
             progress(f"simulating {method}, {name}")
             results[f"{method}/{name}"] = simulate(
                 prepared.prices, targets, config.starting_capital, model,
-                pd.Timestamp(config.end), config.whole_shares, dividends=prepared.dividends)
+                pd.Timestamp(config.end), config.whole_shares, dividends=prepared.dividends,
+                fill=config.fill)
     main = f"{next(iter(prepared.targets))}/chosen"
     cases = {}
     for key, result in results.items():
@@ -293,6 +297,8 @@ def run(
 
     lines = [f"# {rules.title}", "", f"Run {run_id}, {config.start} to {config.end}, "
              f"capital {config.currency} {config.starting_capital:,.0f}, costs {config.cost_profile}", "",
+             "- FILLS: " + ("at the review day's close" if config.fill == "close"
+                            else "at the next trading day's open"),
              "- DIVIDENDS: " + ("counted from NSE notices, before tax; cash earns nothing until invested"
                                 if config.dividends else "NOT counted (price only)"),
              "- STAND-INS: our own rebuild, not the index; see the rules file's sources",

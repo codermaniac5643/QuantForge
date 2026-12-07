@@ -48,9 +48,15 @@ quantforge backtest paper signals                 # where each account stands, a
 - **Review days:** a review month counts as finished on its last trading day when the calendar says so, so the review is made on that evening's files, not a month later. The calendar knows only years whose holidays are published (currently 2026); for any other year it says so and guesses weekdays.
 - **Replay accounts** from step 1 were moved to `paper_accounts/_replays/`.
 
-## What each agent maintains
+### Fills at the next day's open
 
-An agent keeps its strategy running as the backtest rules say. It is not there to improve them.
+The new bot decides at the close of a review day and trades at the next trading day's open, which a real trader could do. A sale ahead of a demerger still goes at the close before the ex-date. Each experiment file now names its choice (`"fill": "close"` or `"next_open"`).
+
+Checked on the mix, 2011-2022, with dividends and Dhan costs: fills at the next open gave **14.00% a year against 14.04%**, and ₹10 lakh became ₹43.97 lakh against ₹44.16 lakh. The replay of 2022 for a ₹25 lakh paper account matches a backtest on every fill, daily value and holding; the review orders of 30 December wait for the next open, as they should.
+
+## What the agent maintains
+
+The agent keeps every account running as its strategy's backtest rules say. It is not there to improve them.
 
 | Duty | What it means | Who decides |
 |---|---|---|
@@ -74,17 +80,20 @@ It must never place or change a trade, edit rules, or treat an announcement as a
 
 ## Agents and chat (design, for the owner to approve)
 
-**What the owner asked for:** a separate agent for every strategy, and each one customisable for risk and everything else through chat.
+**What the owner asked for:** agents customisable for risk and everything else through chat. The owner first asked for a separate agent for every strategy, then agreed on 2026-12-07 that **a single agent is enough**.
 
-### Accounts and agents
+### One agent, several accounts
 
-| Account | Agent | Role |
-|---|---|---|
-| Mix | Mix manager | Owns the split between the two halves and the account-level risk |
-| Momentum alone | Momentum agent | Runs the strategy; the comparison that shows what the other half adds |
-| Low volatility alone | Low-volatility agent | Same |
+There is one agent. It looks after four simulated accounts:
 
-An agent is a scheduled run with its own folder: versioned settings, a notes file as memory, and a log. Its tools only read (ledger, signals, data checks) and propose changes; none can trade. One chat window routes each message to the right agent, so "cut risk on momentum" reaches the momentum agent.
+| Account | What it is |
+|---|---|
+| Mix | The main strategy; the agent also watches the split between its two halves and the account-level risk |
+| Momentum alone | A comparison that shows what the other half adds |
+| Low volatility alone | The same |
+| Nifty 200 held | The plain benchmark |
+
+The agent is a scheduled run with its own folder: one versioned settings file per account, a notes file as memory, and a log. Its tools only read (ledgers, signals, data checks) and propose changes; none can trade. In chat you name the account, so "cut risk on the momentum account" changes only that account's settings. One agent means one prompt, one set of tools and one daily spending cap to keep an eye on. If an account ever needs its own agent, its settings and notes are already kept apart, so it can be split out.
 
 ### What chat can change
 
@@ -120,14 +129,15 @@ Accepted as suggested:
 |---|---|
 | Capital | ₹25 lakh simulated for the mix |
 | Where it runs | This Mac for now |
-| Fill price | **The next trading day's open**, not the review day's close, with the gap against the backtest's close fills reported. Not built yet: the engine fills at the close today |
+| Fill price | **The next trading day's open**, not the review day's close. Built (below) |
 | Review days | The bot proposes the new list and waits for the owner's approval, with a reminder |
 | Chat changes | The three tiers; lowering risk applies on confirm, raising it waits for the next review day and needs a written reason |
 | Comparison accounts | Momentum alone, low volatility alone and a plain Nifty 200 holding |
 | Forward exam | Written down before the account starts: Nifty 200 with dividends, the same four marks, checkpoints at 6 and 12 months |
 | Chat | Terminal first |
 
-**Still open: the AI model and its spending limit.** The owner wants it cheap. See the cost note in the owner's reply of 2026-12-07: routine reports written by code at no cost, a small cheap model only for wording and chat, and a hard daily cap.
+| AI model | **GPT-5.4 nano** through the owner's existing OpenAI key, one line to switch in `config/llm.json` (block `agents`, off until the agents exist). OpenAI's price: $0.20 in and $1.25 out per million tokens. Reports are written by code at no cost; the model is used only for wording and chat |
+| AI spending limit | About ₹15 a day (about $0.17 at ₹90 to the dollar, an assumption), a hard stop with no auto-recharge. The existing guard has a total limit only; a per-day limit is still to build |
 
 ## Step 1: what was built
 

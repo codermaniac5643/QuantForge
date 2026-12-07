@@ -32,6 +32,7 @@ class PortfolioResult:
     events: pd.DataFrame
     open_positions: pd.DataFrame          # shares as traded, at their last price
     income: pd.DataFrame | None = None    # dividends received: date, asset, shares, amount, cash
+    waiting: dict[str, float] | None = None   # orders not yet filled: asset -> money it should be worth
 
 
 
@@ -49,13 +50,19 @@ def _cost(model: CostModel, shares: float, price: float) -> float:
 def simulate(
     prices: pd.DataFrame, targets: dict[pd.Timestamp, pd.Series], capital: float,
     model: CostModel, end: pd.Timestamp, whole_shares: bool = True, delisted_known: bool = True,
-    dividends: pd.DataFrame | None = None,
+    dividends: pd.DataFrame | None = None, fill: str = "close",
 ) -> PortfolioResult:
     """
     `prices`: date, symbol, high, low, close, factor, break_after (adjusted rows).
     `delisted_known`: a backtest sees that a share is never priced again. Going
     day by day nobody can, so pass False: the order waits and is reported.
+    `fill`: "close" trades on the review day at its close. "next_open" decides at
+    that close and trades at the next trading day's open (and on later days for
+    orders that could not be filled). A sale ahead of a demerger always goes at
+    the close before the ex-date.
     """
+    if fill not in ("close", "next_open"):
+        raise ValueError(f"fill must be 'close' or 'next_open', not {fill!r}")
     if not targets:
         raise ValueError("no review dates")
     start = min(targets)
@@ -80,10 +87,12 @@ def simulate(
     reasons: dict[str, str] = {}
     trades, events, curve = [], [], []
 
-    def trade(day, symbol: str, shares: float, reason: str) -> None:
+    ready = True                                # may the orders in `wanted` go out today?
+
+    def trade(day, symbol: str, shares: float, reason: str, adjusted_price: float) -> None:
         nonlocal cash, day_costs
         share = book[symbol]
-        price = share.close / share.factor
+        price = adjusted_price / share.factor
         cost = _cost(model, shares, price)
         cash -= shares * price + cost
         day_costs += cost
@@ -95,6 +104,8 @@ def simulate(
 
     for day in days:
         day_costs = 0.0
+        if wanted and not ready:
+            ready = True                        # orders decided at the last close go out at today's open
         for symbol, amount in due.get(day, []):
             held_before = book.get(symbol)
             if held_before is not None and held_before.units > 0:
@@ -116,6 +127,7 @@ def simulate(
             wanted = {s: 0.0 for s in held}
             wanted.update({s: float(w) * equity for s, w in target.items()})
             reasons = {s: "review" for s in wanted}
+            ready = fill == "close"
         for symbol in held:
             if symbol in today and today[symbol].break_after:
                 wanted[symbol], reasons[symbol] = 0.0, "demerger or scheme"
@@ -130,8 +142,18 @@ def simulate(
                 if not delisted_known:
                     events.append({"date": day, "asset": symbol, "event": "no price: order waiting"})
                 continue
-            price = share.close / share.factor
-            gap = wanted[symbol] - share.units * share.close
+            sells_before_demerger = reasons.get(symbol) == "demerger or scheme"
+            if not (ready or sells_before_demerger):
+                continue
+            execution = share.close
+            if fill == "next_open" and not sells_before_demerger and symbol in today:
+                opened = today[symbol].open
+                if opened > 0 and not math.isnan(opened):
+                    execution = opened
+                else:
+                    events.append({"date": day, "asset": symbol, "event": "no open price: filled at the close"})
+            price = execution / share.factor
+            gap = wanted[symbol] - share.units * execution
             if gap < 0 or (wanted[symbol] == 0 and share.units > 0):
                 if locked.get(symbol) == -1:
                     events.append({"date": day, "asset": symbol, "event": "sale locked at price limit"})
@@ -142,21 +164,21 @@ def simulate(
                 else:
                     shares = min(owned, math.floor(-gap / price) if whole_shares else -gap / price)
                 if shares > 0:
-                    trade(day, symbol, -shares, "no longer traded" if gone else reasons[symbol])
+                    trade(day, symbol, -shares, "no longer traded" if gone else reasons[symbol], execution)
                 del wanted[symbol]
             elif gap > 0:
                 if locked.get(symbol) == 1:
                     events.append({"date": day, "asset": symbol, "event": "purchase locked at price limit"})
                     continue
-                buys.append((symbol, gap, price))
+                buys.append((symbol, gap, price, execution))
             else:
                 del wanted[symbol]
 
         if buys:
             rate = model.params.get("rate", 0.0)
-            need = sum(gap * (1 + rate) for _, gap, _ in buys)
+            need = sum(gap * (1 + rate) for _, gap, _, _ in buys)
             scale = min(1.0, max(cash, 0.0) / need)
-            for symbol, gap, price in buys:
+            for symbol, gap, price, execution in buys:
                 budget = min(gap * scale, max(cash, 0.0) / (1 + rate))
                 shares = budget / (price * 1.0)
                 if whole_shares:
@@ -164,7 +186,7 @@ def simulate(
                 while shares > 0 and shares * price + _cost(model, shares, price) > cash + 1e-6:
                     shares = shares - 1 if whole_shares else shares * 0.999
                 if shares > 0:
-                    trade(day, symbol, shares, reasons[symbol])
+                    trade(day, symbol, shares, reasons[symbol], execution)
                 else:
                     events.append({"date": day, "asset": symbol, "event": "less than one share affordable"})
                 del wanted[symbol]
@@ -181,4 +203,5 @@ def simulate(
         frame.equity, frame.cash, frame.costs, pd.DataFrame(trades, columns=columns),
         pd.DataFrame(events, columns=["date", "asset", "event"]),
         pd.DataFrame(held, columns=["asset", "units", "price", "value"]),
-        pd.DataFrame(paid, columns=["date", "asset", "shares", "amount", "cash"]))
+        pd.DataFrame(paid, columns=["date", "asset", "shares", "amount", "cash"]),
+        dict(wanted))

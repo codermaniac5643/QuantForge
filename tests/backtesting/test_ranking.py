@@ -266,3 +266,41 @@ def test_dividends_go_to_whoever_held_before_the_ex_date():
     late = simulate(prices, {pd.Timestamp("2021-01-04"): pd.Series({"A": 1.0})}, 100, FREE,
                     pd.Timestamp("2021-01-05"), dividends=pay)
     assert late.income.empty                                     # bought on the ex-date: no dividend
+
+
+def bars_with_open(rows):
+    out = pd.DataFrame(rows, columns=["date", "symbol", "open", "high", "low", "close"])
+    out["date"] = pd.to_datetime(out.date)
+    out["factor"], out["break_after"] = 1.0, False
+    return out
+
+
+def test_next_open_fills_at_the_following_open_and_not_before():
+    prices = bars_with_open([("2021-01-01", "A", 10, 11, 9, 10), ("2021-01-04", "A", 12, 13, 11, 12),
+                             ("2021-01-05", "A", 12, 13, 11, 13)])
+    target = {pd.Timestamp("2021-01-01"): pd.Series({"A": 1.0})}
+    now = simulate(prices, target, 100, FREE, pd.Timestamp("2021-01-05"))
+    assert now.trades.date.iloc[0] == pd.Timestamp("2021-01-01") and now.trades.price.iloc[0] == 10
+    later = simulate(prices, target, 100, FREE, pd.Timestamp("2021-01-05"), fill="next_open")
+    assert later.trades.date.iloc[0] == pd.Timestamp("2021-01-04") and later.trades.price.iloc[0] == 12
+    assert later.trades.units.iloc[0] == 8 and later.equity.iloc[0] == pytest.approx(100)   # nothing held yet
+    assert later.equity.iloc[-1] == pytest.approx(8 * 13 + 4)
+    waiting = simulate(prices[prices.date <= "2021-01-01"], target, 100, FREE, pd.Timestamp("2021-01-01"),
+                       fill="next_open")
+    assert waiting.trades.empty and waiting.waiting == {"A": pytest.approx(100.0)}
+
+
+def test_next_open_still_sells_before_a_demerger_at_the_close():
+    prices = bars_with_open([("2021-01-01", "A", 10, 11, 9, 10), ("2021-01-04", "A", 10, 11, 9, 10),
+                             ("2021-01-05", "A", 10, 11, 9, 10), ("2021-01-06", "A", 5, 6, 4, 5)])
+    prices.loc[prices.date == "2021-01-05", "break_after"] = True
+    target = {pd.Timestamp("2021-01-01"): pd.Series({"A": 1.0})}
+    result = simulate(prices, target, 100, FREE, pd.Timestamp("2021-01-06"), fill="next_open")
+    assert list(result.trades.reason) == ["review", "demerger or scheme"]
+    assert list(result.trades.date) == [pd.Timestamp("2021-01-04"), pd.Timestamp("2021-01-05")]
+
+
+def test_fill_must_be_known():
+    with pytest.raises(ValueError):
+        simulate(bars_with_open([("2021-01-01", "A", 1, 1, 1, 1)]), {pd.Timestamp("2021-01-01"): pd.Series({"A": 1.0})},
+                 10, FREE, pd.Timestamp("2021-01-01"), fill="whenever")

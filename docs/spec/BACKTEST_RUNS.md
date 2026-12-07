@@ -399,3 +399,14 @@ Read it with care:
 - Over the whole run from June 2011 (₹10 lakh became ₹79.1 lakh with Dhan costs), the mix beat the Nifty 200 in 57% of 1-year, 83% of 3-year and 94% of 5-year windows.
 
 Runs: `mix_momentum_lowvol_final_div_70217cf56581` (Dhan costs), `mix_momentum_lowvol_final_div_19dcec58bb5a` (doubled). Freezes are in `research_log/freezes.jsonl`. This period has now been seen for the mix.
+
+## Mix with fills at the next day's open (run 2026-12-07)
+
+Same rules, dividends and Dhan costs as the 2011-2022 mix run; only the fill changes. A diagnostic for the paper bot, logged as a trial. ₹10,00,000 from 30 June 2011 to 30 December 2022.
+
+| | Yearly return | Worst drawdown | Sharpe | ₹10 lakh became |
+|---|---|---|---|---|
+| Fills at the review day's close | 14.04% | 32.11% | 0.88 | ₹44.2 lakh |
+| **Fills at the next day's open** | 14.00% | 32.14% | 0.88 | **₹44.0 lakh** |
+
+Run `mix_momentum_lowvol_2011_2022_div_nextopen_1b6afa8926e3`.

@@ -44,5 +44,27 @@
       "max_calls_per_paper": 20,
       "max_retries": 2
     }
+  },
+  "agents": {
+    "enabled": false,
+    "provider": {
+      "name": "openai",
+      "base_url": "https://api.openai.com/v1",
+      "model": "gpt-5.4-nano"
+    },
+    "pricing_usd_per_million_tokens": {
+      "input": 0.2,
+      "output": 1.25
+    },
+    "budget": {
+      "max_spend_usd_per_day": 0.17,
+      "warn_at_usd_per_day": 0.1,
+      "auto_recharge": false
+    },
+    "limits": {
+      "max_input_tokens": 8000,
+      "max_output_tokens": 800,
+      "max_retries": 2
+    }
   }
 }

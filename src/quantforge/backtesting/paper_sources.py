@@ -91,11 +91,13 @@ class RankingSource:
             prices = prices[prices.date <= end]
         result = simulate(prices, targets, self.account.starting_capital, self.model, end,
                           self.config.whole_shares, delisted_known,
-                          dividends=self.prepared.dividends)
+                          dividends=self.prepared.dividends, fill=self.config.fill)
         values = pd.DataFrame({"equity": result.equity, "cash": result.cash, "costs": result.costs})
         before = waiting.values[waiting.values.index < values.index[0]]
         notes = [f"{e.date.date()} {e.asset}: {e.event}"
                  for e in result.events.itertuples() if e.date == values.index[-1]]
+        if result.waiting:
+            notes.append(f"{len(result.waiting)} orders wait for the next trading day's open")
         return Snapshot(result.trades, pd.concat([before, values]), result.open_positions, notes)
 
     def __call__(self, through: date) -> Snapshot:

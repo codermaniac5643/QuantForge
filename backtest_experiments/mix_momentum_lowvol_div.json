@@ -13,5 +13,6 @@
         "series": "nifty_200",
         "note": "Nifty 200 total returns index from NSE Indices (dividends reinvested). The strategy is price only."
     },
-    "dividends": true
+    "dividends": true,
+    "fill": "close"
 }
