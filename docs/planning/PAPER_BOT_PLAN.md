@@ -1,7 +1,7 @@
 # Paper trading bot with agents: plan
 
 **Audience:** the project owner, and agents continuing the work.
-**Updated:** 2026-12-07. **State:** steps 1 and 2 built and checked; steps 3 to 5 not built. The sector breakout was dropped from the bot by the owner on 2026-12-06.
+**Updated:** 2026-12-07. **State:** steps 1 and 2 built and checked; **three paper accounts opened on 2026-12-07** (see [the forward exam](FORWARD_EXAM.md)); steps 3 to 5 not built. The sector breakout was dropped from the bot by the owner on 2026-12-06.
 
 ## Standing of the strategies
 
@@ -143,7 +143,7 @@ Accepted as suggested:
 | Fill price | **The next trading day's open**, not the review day's close. Built (below) |
 | Review days | The bot proposes the new list and waits for the owner's approval, with a reminder |
 | Chat changes | The three tiers; lowering risk applies on confirm, raising it waits for the next review day and needs a written reason |
-| Comparison accounts | Momentum alone, low volatility alone and a plain Nifty 200 holding |
+| Comparison accounts | Momentum alone and low volatility alone are accounts. The plain Nifty 200 holding is a benchmark line from NSE's total-return index, not an account, because the index cannot be bought in the simulator |
 | Forward exam | Written down before the account starts: Nifty 200 with dividends, the same four marks, checkpoints at 6 and 12 months |
 | Chat | Terminal first |
 

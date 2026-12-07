@@ -1,0 +1,18 @@
+{
+    "experiment_id": "paper_momentum",
+    "contract_id": "momentum30_rebuild",
+    "start": "2026-12-07",
+    "end": "2026-12-31",
+    "starting_capital": 1000000,
+    "currency": "INR",
+    "cost_profile": "chosen_on_the_command_line",
+    "metric_convention": "daily_equity",
+    "whole_shares": true,
+    "benchmark": {
+        "dataset": "nifty_200_total_return_20261205",
+        "series": "nifty_200",
+        "note": "Nifty 200 total returns index from NSE Indices (dividends reinvested). The strategy is price only."
+    },
+    "dividends": true,
+    "fill": "next_open"
+}
