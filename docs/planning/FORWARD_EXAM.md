@@ -43,3 +43,16 @@ On top of the four marks, every report shows: the share of the exam elapsed, the
 - Chat can change operating settings and risk overlays (see the bot plan). Each risk change counts as a tuning change and the count appears in every report.
 - A failure (stale data, a ledger that no longer matches) freezes the account and is reported; frozen days are not skipped silently.
 - Results are reported whether good or bad.
+
+## Amendment 1 (2026-12-07): two more checkpoints
+
+Agreed by the owner on 2026-12-07, before the first trade. The original text above is unchanged.
+
+| Checkpoint | About | Status |
+|---|---|---|
+| 6 months | 4 June 2027 | Progress report: too early to conclude |
+| 12 months | 4 December 2027 | Progress report: too early to conclude |
+| **24 months** | 4 December 2028 | Exam checkpoint |
+| **36 months** | 4 December 2029 | **The exam: this is the result to show as the verdict** |
+
+Why: in the 2011-2022 backtest the mix beat the Nifty 200 in about 54% of one-year, 78% of three-year and 91% of five-year windows, so a year is close to a coin flip and three years is a fair test. The four pass marks, the benchmark and the exam rules are unchanged. Early results may be shown, labelled as not conclusive.
