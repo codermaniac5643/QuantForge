@@ -302,6 +302,8 @@ Every action the paper-bot agent takes is a tool call judged by a JSON policy ([
 | `agent policy` | Check the policy file and show what it allows, denies and never allows |
 | `agent call <tool> --args '{…}' --role agent` | Call a tool through the policy |
 | `agent approvals` / `approve <id> --by <name>` / `reject <id> --by <name>` | The owner's approval queue |
+| `agent note [--no-model]` | Write today's note: facts for every account, plus a checked paragraph from the model |
+| `agent chat --by <name>` | Talk to the agent; `/approve`, `/reject`, `/approvals` work without the model |
 | `agent audit` | The latest audit rows |
 
 </details>
@@ -344,7 +346,8 @@ docs/                   specs, plans, reviews
 | Intraday, one instrument, long and short | ✅ Working |
 | Changing stock lists: ranking strategies, half-yearly or quarterly reviews | ✅ Working |
 | Paper trading accounts and daily update | ✅ Working ([plan](docs/planning/PAPER_BOT_PLAN.md), [forward exam](docs/planning/FORWARD_EXAM.md)) |
-| Policy-gated agent runtime, audit log, approvals | ✅ Built; the agent itself and chat are next |
+| Policy-gated agent runtime, audit log, approvals | ✅ Working |
+| Agent chat and daily note | ✅ Built, tested with a stand-in model; switched off until you add an OpenAI key |
 | Short selling, futures | ⬜ Not built |
 
 **Reproducing the results above takes more than cloning.** Papers, extracted specs and price data are not in this repository. A contract only runs against its approved spec in your own database, and experiment files name data snapshots by download date. Downloaded data may also have been revised. Check NSE's and Upstox's terms before using their data.

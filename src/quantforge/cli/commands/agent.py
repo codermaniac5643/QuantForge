@@ -24,14 +24,44 @@ _CONFIG = Path("config")
 _POLICY = _CONFIG / "agent_policy.json"
 
 
-def _runtime() -> AgentRuntime:
+def _agents_config():
+    from quantforge.config.loader import load_agents_llm_config
+
+    try:
+        return load_agents_llm_config(_CONFIG)
+    except (OSError, ValueError) as error:
+        raise click.ClickException(f"config/llm.json: {error}") from error
+
+
+def _model_problem(config) -> str | None:
+    """Why the agent's model cannot be used right now, or None."""
+    from quantforge.config.settings import settings
+
+    if not config.enabled:
+        return "the agent's model is switched off (config/llm.json, agents.enabled is false)"
+    if config.provider.name == "openai" and not getattr(settings, "openai_api_key", None):
+        return "no OpenAI key: add OPENAI_API_KEY to your .env file"
+    return None
+
+
+def _runtime(with_model: bool = False) -> AgentRuntime:
+    from quantforge.backtesting.data.calendar import Calendar, CalendarSettings
+    from quantforge.llm.daily_budget import AgentLLM
+
     try:
         policy, digest = load_policy(_POLICY)
     except (OSError, ValueError) as error:
         raise click.ClickException(f"{_POLICY}: {error}") from error
     backtest = json.loads((_CONFIG / "backtest.json").read_text(encoding="utf-8"))
-    context = ToolContext(accounts_dir=Path(backtest["paper"]["accounts_dir"]), config_dir=_CONFIG,
-                          alert_defaults=policy.alert_defaults, actor="")
+    config = _agents_config()
+    data_dir = Path(backtest["paths"]["data_dir"])
+    llm = None
+    if with_model and _model_problem(config) is None:
+        llm = AgentLLM.from_config(config, Path.cwd())
+    context = ToolContext(
+        accounts_dir=Path(backtest["paper"]["accounts_dir"]), config_dir=_CONFIG,
+        alert_defaults=policy.alert_defaults, actor="", llm=llm, note_settings=config.daily_note,
+        data_dir=data_dir, calendar=Calendar.load(data_dir, CalendarSettings(**backtest["calendar"])))
     return AgentRuntime(PolicyEngine(policy, digest), build_tools(), PostgresSink(), context)
 
 
@@ -141,3 +171,94 @@ def audit_cmd(limit: int, tool: str | None) -> None:
     for row in PostgresSink().entries(limit, tool):
         click.echo(f"{row.at:%Y-%m-%d %H:%M:%S}  {row.event:8} {row.role:5} {row.actor:12} {row.tool} "
                    f"{row.account or '-':16} {row.decision:16} {row.outcome:18} {row.reason}")
+
+
+@agent_group.command("note")
+@click.option("--no-model", is_flag=True, help="Facts only: no model call, no cost.")
+@click.option("--by", default="owner", show_default=True)
+def note_cmd(no_model: bool, by: str) -> None:
+    """Write today's note: facts for every account, plus a short paragraph from the model."""
+    result = _runtime(with_model=not no_model).call("owner", by, "write_daily_note", {"with_model": not no_model})
+    if result.outcome != "executed":
+        raise click.ClickException(f"{result.outcome}: {result.reason}" + (f" {result.result}" if result.result else ""))
+    click.echo(f"{result.result['status']}; model spend ${result.result['model_spend_usd']:.6f}")
+    click.echo(f"written to {result.result['path']}")
+    click.echo(Path(result.result["path"]).read_text(encoding="utf-8"))
+
+
+_HELP = """/approvals          requests waiting for you
+/approve <id>       approve one (you, not the model, decide)
+/reject <id>        reject one
+/note               write today's note (facts only, no model cost)
+/spend              what the model has cost today
+/help  /quit"""
+
+
+@agent_group.command("chat")
+@click.option("--by", required=True, help="Your name; it is recorded when you approve or reject.")
+def chat_cmd(by: str) -> None:
+    """Talk to the agent. Slash commands work even when the model is off."""
+    from quantforge.agent.chat import ChatSession
+    from quantforge.agent.facts import ExamConfig, account_facts
+
+    config = _agents_config()
+    problem = _model_problem(config)
+    runtime = _runtime(with_model=True)
+    llm = runtime.context.llm
+    context = runtime.context
+    exam = ExamConfig.load(_CONFIG)
+
+    def facts() -> list[dict]:
+        from datetime import date
+
+        ids = sorted(p.name for p in context.accounts_dir.iterdir() if (p / "account.json").is_file())
+        return [account_facts(context.accounts_dir, a, context.alert_defaults, today=date.today(),
+                              data_dir=context.data_dir, exam=exam, calendar=context.calendar) for a in ids]
+
+    session = (ChatSession(runtime, llm, config.chat, facts, Path.cwd() / config.chat.transcript_dir)
+               if llm is not None else None)
+    click.echo("QuantForge agent chat. All money is simulated. The agent never trades.")
+    click.echo(f"Model: {config.provider.model}" + (f" ({problem}; slash commands only)" if problem else ""))
+    click.echo(_HELP)
+    while True:
+        try:
+            text = click.prompt("\nyou", prompt_suffix="> ").strip()
+        except (EOFError, click.Abort):
+            break
+        if not text:
+            continue
+        if text in ("/quit", "/exit"):
+            break
+        if text == "/help":
+            click.echo(_HELP)
+        elif text == "/approvals":
+            approvals_cmd.callback()
+        elif text.startswith(("/approve ", "/reject ")):
+            word, _, ident = text.partition(" ")
+            try:
+                if word == "/approve":
+                    done = runtime.approve(_uuid(ident.strip()), by)
+                    click.echo(f"{done.outcome}: {json.dumps(done.result, default=str)}")
+                else:
+                    runtime.reject(_uuid(ident.strip()), by)
+                    click.echo("rejected")
+            except (AuditError, click.BadParameter) as error:
+                click.echo(f"not done: {error}")
+        elif text == "/note":
+            outcome = _runtime(with_model=False).call("owner", by, "write_daily_note", {"with_model": False})
+            click.echo(outcome.result["path"] if outcome.result else f"{outcome.outcome}: {outcome.reason}")
+        elif text == "/spend":
+            outcome = runtime.call("owner", by, "read_spend", {})
+            click.echo(json.dumps(outcome.result, indent=2))
+        elif text.startswith("/"):
+            click.echo("unknown command; /help lists them")
+        elif session is None:
+            click.echo(f"The model is not available: {problem}. Use the slash commands.")
+        else:
+            turn = session.say(text)
+            click.echo(f"\nagent> {turn.reply}")
+            for call in turn.calls:
+                click.echo(f"  [{call.decision}/{call.outcome}] {call.reason}"
+                           + (f"  (approval {call.approval_id})" if call.approval_id else ""))
+            for note in turn.notes:
+                click.echo(f"  note: {note}")

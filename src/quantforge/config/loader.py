@@ -174,6 +174,19 @@ class AgentLimits(BaseModel):
     max_retries: int = 2
 
 
+class AgentChatConfig(BaseModel):
+    max_tool_rounds: int = Field(gt=0)       # model, tools, model again: how many times
+    max_calls_per_round: int = Field(gt=0)   # tool calls taken from one model answer
+    history_turns: int = Field(ge=0)         # earlier turns shown to the model
+    transcript_dir: str                      # relative to the project root
+
+
+class AgentNoteConfig(BaseModel):
+    folder: str                              # relative to the project root
+    model_text: bool                         # add a short plain-English paragraph written by the model
+    max_words: int = Field(gt=0)
+
+
 class AgentsLLMConfig(BaseModel):
     enabled: bool
     provider: ProviderConfig
@@ -183,6 +196,8 @@ class AgentsLLMConfig(BaseModel):
     timezone: str                      # the day the limit resets on
     spend_log: str                     # append-only record of every call, relative to the project root
     chars_per_token_estimate: float = Field(gt=0)   # for the check before a call; low is cautious
+    chat: AgentChatConfig
+    daily_note: AgentNoteConfig
 
 
 # --- Loader ---

@@ -68,6 +68,17 @@
     },
     "timezone": "Asia/Kolkata",
     "spend_log": "agent_spend/spend.jsonl",
-    "chars_per_token_estimate": 3
+    "chars_per_token_estimate": 3,
+    "chat": {
+      "max_tool_rounds": 3,
+      "max_calls_per_round": 4,
+      "history_turns": 6,
+      "transcript_dir": "agent_chat"
+    },
+    "daily_note": {
+      "folder": "agent_notes",
+      "model_text": true,
+      "max_words": 120
+    }
   }
 }

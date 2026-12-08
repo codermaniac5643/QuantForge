@@ -18,7 +18,9 @@ def config(**changes):
            "pricing_usd_per_million_tokens": {"input": 1.0, "output": 10.0},
            "budget": {"max_spend_usd_per_day": 0.01, "warn_at_usd_per_day": 0.005},
            "limits": {"max_input_tokens": 8000, "max_output_tokens": 500, "max_retries": 0},
-           "timezone": "Asia/Kolkata", "spend_log": "spend.jsonl", "chars_per_token_estimate": 4}
+           "timezone": "Asia/Kolkata", "spend_log": "spend.jsonl", "chars_per_token_estimate": 4,
+           "chat": {"max_tool_rounds": 3, "max_calls_per_round": 4, "history_turns": 6, "transcript_dir": "c"},
+           "daily_note": {"folder": "n", "model_text": True, "max_words": 120}}
     return AgentsLLMConfig.model_validate({**raw, **changes})
 
 

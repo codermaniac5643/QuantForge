@@ -1,0 +1,10 @@
+{
+    "benchmark": {
+        "dataset_prefix": "nifty_200_total_return_",
+        "series": "nifty_200",
+        "label": "Nifty 200 with dividends"
+    },
+    "checkpoint_months": [6, 12, 24, 36],
+    "verdict_checkpoint_months": 36,
+    "source": "docs/planning/FORWARD_EXAM.md"
+}

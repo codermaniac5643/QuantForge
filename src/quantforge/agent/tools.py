@@ -29,6 +29,11 @@ class ToolContext:
     alert_defaults: dict[str, float]
     actor: str
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
+    # needed only by the daily note
+    llm: object | None = None                 # an AgentLLM, or None to write facts only
+    note_settings: object | None = None       # AgentNoteConfig
+    data_dir: Path | None = None
+    calendar: object | None = None
 
 
 class _Args(BaseModel):
@@ -53,6 +58,10 @@ class AlertArgs(_Args):
 class FreezeArgs(_Args):
     account: str = Field(min_length=1)
     reason: str = Field(min_length=1)
+
+
+class NoteArgs(_Args):
+    with_model: bool = True
 
 
 class ProposalArgs(_Args):
@@ -155,6 +164,21 @@ def propose_change(ctx: ToolContext, args: ProposalArgs) -> dict:
     return {"proposal_id": entry["id"], "applied": False}
 
 
+def write_daily_note(ctx: ToolContext, args: NoteArgs) -> dict:
+    from quantforge.agent.facts import ExamConfig
+    from quantforge.agent.note import write_note
+
+    if ctx.note_settings is None or ctx.data_dir is None:
+        raise ValueError("the daily note is not set up in this runtime")
+    result = write_note(
+        accounts_dir=ctx.accounts_dir, project_root=ctx.config_dir.parent, folder=ctx.note_settings.folder,
+        alert_defaults=ctx.alert_defaults, today=ctx.now().astimezone().date(), data_dir=ctx.data_dir,
+        exam=ExamConfig.load(ctx.config_dir), calendar=ctx.calendar, llm=ctx.llm,
+        model_text=bool(args.with_model and ctx.note_settings.model_text), max_words=ctx.note_settings.max_words)
+    return {"path": str(result.path), "model_paragraph": result.model_text_used, "status": result.status,
+            "model_spend_usd": round(result.spent_usd, 6)}
+
+
 def build_tools() -> dict[str, Tool]:
     tools = [
         Tool("list_accounts", "List the paper accounts and whether each is frozen.", NoArgs, list_accounts),
@@ -164,6 +188,8 @@ def build_tools() -> dict[str, Tool]:
         Tool("set_alert_threshold", "Change one alert threshold of one account.", AlertArgs, set_alert_threshold),
         Tool("freeze_account", "Stop advancing an account until it is unfrozen.", FreezeArgs, freeze_account),
         Tool("unfreeze_account", "Resume advancing a frozen account.", FreezeArgs, unfreeze_account),
+        Tool("write_daily_note", "Write today's note: facts for every account, plus a short paragraph from the model.",
+             NoteArgs, write_daily_note),
         Tool("propose_change", "Record a proposed change for the owner to consider. Applies nothing.",
              ProposalArgs, propose_change),
     ]

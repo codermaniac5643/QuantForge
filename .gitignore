@@ -38,6 +38,8 @@ market_data/
 backtest_results/
 paper_accounts/
 agent_spend/
+agent_notes/
+agent_chat/
 
 # Local editor/agent settings
 .claude/

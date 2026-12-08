@@ -60,6 +60,11 @@
             "approval_expires_hours": 24,
             "max_per_day": 5
         },
+        "write_daily_note": {
+            "effect": "allow",
+            "roles": ["agent", "owner"],
+            "max_per_day": 5
+        },
         "propose_change": {
             "effect": "allow",
             "roles": ["agent", "owner"],
