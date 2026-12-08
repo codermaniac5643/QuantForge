@@ -45,6 +45,10 @@ QuantForge has completed its research phase. **The current scope is strategy ext
 
 The backtest phase in `docs/planning/BACKTEST_PHASE_PLAN.md` is authorised, milestone by milestone. It makes no LLM calls and holds no strategy-specific engine code. The list below still applies to everything that plan does not cover.
 
+### Approved on 2026-12-08: the paper-trading agent
+
+The paper bot and its policy-gated agent (`docs/planning/PAPER_BOT_PLAN.md`, `docs/spec/AGENT_RUNTIME.md`) are authorised. The agent never places or changes a trade, never edits a strategy's rules, and acts only through tools that the policy engine allows. Its model spend is limited by the per-day guard, and it makes no call that skips the guard.
+
 ### Out of scope unless explicitly approved
 
 - Strategy execution or signal-generation engines
@@ -132,7 +136,7 @@ Do not attribute QuantForge assumptions or enhancements to an original paper. Do
 
 ## 6. LLM Usage and Cost Controls
 
-All LLM calls must go through the centralized LLM service and budget manager.
+All LLM calls must go through the centralized LLM service and budget manager. The paper-bot agent's calls go through `AgentLLM` and its per-day spending guard (`config/llm.json`, block `agents`).
 
 Agents must not:
 
@@ -201,6 +205,7 @@ Agents should:
 - Use the database repository layer for persistence
 - Use migrations for schema changes
 - Do not modify database schema without updating migrations and relevant documentation
+- The agent audit log (`agent_audit_log`) is append-only, enforced by a trigger; never write code that updates or deletes its rows
 - Use transactions for operations that must remain consistent
 - Define uniqueness constraints where needed to protect against duplicate records
 - Avoid storing large PDF or text artifacts directly in PostgreSQL unless explicitly approved

@@ -278,6 +278,34 @@ Every run asks for your costs and shows them **beside** the paper's own assumpti
 
 </details>
 
+<details>
+<summary><b>📒 Paper trading</b>: <code>quantforge backtest paper …</code></summary>
+
+| Command | Does |
+|---|---|
+| `paper open <id> <rules> --config … --costs … --capital … --start …` | Open a simulated account |
+| `paper update` | Each morning: new data, then every open account (frozen ones are skipped) |
+| `paper signals` / `status <id>` | Where each account stands and its next review |
+| `paper replay <id> --through <date>` | Step through past days and compare with a backtest |
+| `paper llm-spend` | What the agent's model has cost today, against the daily limit |
+| `data calendar fetch` / `check` | NSE's trading calendar |
+
+</details>
+
+<details>
+<summary><b>🤖 Agent</b>: <code>quantforge agent …</code></summary>
+
+Every action the paper-bot agent takes is a tool call judged by a JSON policy ([AGENT_RUNTIME.md](docs/spec/AGENT_RUNTIME.md)) and written to an append-only audit log in Postgres.
+
+| Command | Does |
+|---|---|
+| `agent policy` | Check the policy file and show what it allows, denies and never allows |
+| `agent call <tool> --args '{…}' --role agent` | Call a tool through the policy |
+| `agent approvals` / `approve <id> --by <name>` / `reject <id> --by <name>` | The owner's approval queue |
+| `agent audit` | The latest audit rows |
+
+</details>
+
 Add `--help` to any command for its options.
 
 ## 🛡 How the backtest stays honest
@@ -312,9 +340,12 @@ docs/                   specs, plans, reviews
 | Research and extraction pipelines | ✅ Working |
 | Long-only daily and monthly backtests | ✅ Working |
 | NSE sector index data | ✅ Working |
-| NSE individual stocks | 🟡 Download and reading work; prices **not yet adjusted** for splits, bonuses or demergers ([plan](docs/planning/NSE_DATA_PLAN.md)) |
+| NSE individual stocks | ✅ Downloaded from 2010, adjusted for splits, bonuses and rights, with dividends and F&O lists ([data notes](docs/spec/BACKTEST_DATA.md)) |
 | Intraday, one instrument, long and short | ✅ Working |
-| Short selling, futures, changing stock universes | ⬜ Not built |
+| Changing stock lists: ranking strategies, half-yearly or quarterly reviews | ✅ Working |
+| Paper trading accounts and daily update | ✅ Working ([plan](docs/planning/PAPER_BOT_PLAN.md), [forward exam](docs/planning/FORWARD_EXAM.md)) |
+| Policy-gated agent runtime, audit log, approvals | ✅ Built; the agent itself and chat are next |
+| Short selling, futures | ⬜ Not built |
 
 **Reproducing the results above takes more than cloning.** Papers, extracted specs and price data are not in this repository. A contract only runs against its approved spec in your own database, and experiment files name data snapshots by download date. Downloaded data may also have been revised. Check NSE's and Upstox's terms before using their data.
 
@@ -329,6 +360,8 @@ docs/                   specs, plans, reviews
 | Engine | [BACKTEST_ENGINE.md](docs/spec/BACKTEST_ENGINE.md) |
 | Data | [BACKTEST_DATA.md](docs/spec/BACKTEST_DATA.md) |
 | Indian stock data plan | [NSE_DATA_PLAN.md](docs/planning/NSE_DATA_PLAN.md) |
+| Paper bot plan and forward exam | [PAPER_BOT_PLAN.md](docs/planning/PAPER_BOT_PLAN.md), [FORWARD_EXAM.md](docs/planning/FORWARD_EXAM.md) |
+| Agent runtime: policy, audit, approvals | [AGENT_RUNTIME.md](docs/spec/AGENT_RUNTIME.md) |
 | Strategy spec format | [STRATEGY_SCHEMA.md](docs/spec/STRATEGY_SCHEMA.md) |
 | Strategy reviews | [docs/reviews/](docs/reviews/) |
 

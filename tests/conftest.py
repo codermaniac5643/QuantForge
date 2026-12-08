@@ -6,6 +6,7 @@ from sqlalchemy.orm import sessionmaker
 
 from quantforge.database.base import Base
 from quantforge.database.models import paper  # noqa: F401 — registers model with Base
+from quantforge.database.models import agent  # noqa: F401 — registers the audit tables with Base
 
 
 TEST_DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/quantforge_test"

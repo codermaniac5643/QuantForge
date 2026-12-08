@@ -219,8 +219,16 @@ def update_cmd(skip_accounts: bool) -> None:
     click.echo(f"\ndata runs through {through}")
     if skip_accounts:
         return
+    from quantforge.agent.policy import load_policy
+    from quantforge.agent.settings import load_settings
+
+    defaults = load_policy(Path("config") / "agent_policy.json")[0].alert_defaults
     failed = 0
     for folder, account in _accounts():
+        held = load_settings(_accounts_dir(), account.account_id, defaults)
+        if held.frozen:
+            click.echo(f"{account.account_id}: FROZEN, not advanced ({held.frozen_reason or 'no reason given'})")
+            continue
         done = paper.load_ledger(folder)["through"]
         if done and date.fromisoformat(done) >= through:
             click.echo(f"{account.account_id}: already through {done}")
@@ -245,7 +253,9 @@ def signals_cmd() -> None:
     today = date.today()
     for folder, account in _accounts():
         ledger = paper.load_ledger(folder)
-        click.echo(f"\n{account.account_id} (SIMULATED), recorded through {ledger['through'] or 'nothing yet'}")
+        click.echo(f"\n{account.account_id} (SIMULATED), recorded through {ledger['through'] or 'nothing yet'}"
+                   + (" - FROZEN" if (folder / "settings.json").is_file()
+                      and json.loads((folder / "settings.json").read_text()).get("frozen") else ""))
         months = _review_months(account)
         if not months:
             click.echo("  trades on its own daily signals; no fixed review day")

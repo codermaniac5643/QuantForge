@@ -1,0 +1,81 @@
+{
+    "version": 1,
+    "enabled": true,
+    "timezone": "Asia/Kolkata",
+    "roles": ["agent", "owner"],
+    "never": {
+        "place_order": "The agent never trades. Orders are created only by the strategy code inside the simulation.",
+        "cancel_order": "The agent never trades.",
+        "edit_strategy_rules": "Strategy rules are fixed for the life of an account. A change needs a new account and its own exam.",
+        "change_fill_rule": "Fill rules are fixed for the life of an account.",
+        "change_costs": "Costs are fixed for the life of an account.",
+        "approve_request": "A request is approved only by the owner, through the approval commands.",
+        "delete_audit_log": "The audit log is never changed or deleted."
+    },
+    "limits": {
+        "max_calls_per_day": {"agent": 300, "owner": 1000}
+    },
+    "alert_defaults": {
+        "drawdown_warn_pct": 25,
+        "single_stock_weight_warn_pct": 8,
+        "cash_share_warn_pct": 10,
+        "stale_days": 3
+    },
+    "tools": {
+        "list_accounts": {
+            "effect": "allow",
+            "roles": ["agent", "owner"]
+        },
+        "read_account_status": {
+            "effect": "allow",
+            "roles": ["agent", "owner"],
+            "accounts": ["paper_*"]
+        },
+        "read_spend": {
+            "effect": "allow",
+            "roles": ["agent", "owner"]
+        },
+        "set_alert_threshold": {
+            "effect": "allow",
+            "roles": ["agent", "owner"],
+            "accounts": ["paper_*"],
+            "args": {
+                "name": {"enum": ["drawdown_warn_pct", "single_stock_weight_warn_pct", "cash_share_warn_pct", "stale_days"]},
+                "value": {"min": 1, "max": 100}
+            },
+            "max_per_day": 10
+        },
+        "freeze_account": {
+            "effect": "allow",
+            "roles": ["agent", "owner"],
+            "accounts": ["paper_*"],
+            "args": {"reason": {"max_length": 300}},
+            "max_per_day": 5
+        },
+        "unfreeze_account": {
+            "effect": {"agent": "require_approval", "owner": "allow"},
+            "roles": ["agent", "owner"],
+            "accounts": ["paper_*"],
+            "args": {"reason": {"max_length": 300}},
+            "approval_expires_hours": 24,
+            "max_per_day": 5
+        },
+        "propose_change": {
+            "effect": "allow",
+            "roles": ["agent", "owner"],
+            "accounts": ["paper_*"],
+            "args": {"summary": {"max_length": 500}},
+            "max_per_day": 10
+        },
+        "raise_risk_cap": {
+            "effect": "deny",
+            "roles": ["agent", "owner"],
+            "reason": "Risk overlays are not built into the backtest engine yet, so a risk change cannot be tested before it is applied."
+        },
+        "lower_risk_cap": {
+            "effect": "deny",
+            "roles": ["agent", "owner"],
+            "reason": "Risk overlays are not built into the backtest engine yet."
+        }
+    }
+}

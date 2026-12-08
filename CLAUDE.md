@@ -269,6 +269,7 @@ The regex is heuristic — it may miss edge cases. A guard finding is a flag for
 - Keyword boost runs after the routing LLM call, not before
 - `PillarData.present` field is kept for backwards compatibility — do not remove it
 - `ComponentCoverage` enum is kept — `ComponentStatus` (from Fix 1) is additive
+- Every paper-bot agent action is a tool call judged by `config/agent_policy.json` (JSON, not YAML) before it runs, and leaves a row in `agent_audit_log`; tools named in `never` are denied whatever else is configured
 
 ---
 
@@ -289,3 +290,5 @@ The regex is heuristic — it may miss edge cases. A guard finding is a flag for
 - Do not add LLM calls inside `guards.py` — guards must remain deterministic
 - Do not call providers directly from strategy modules — always go through the LLM service
 - Do not mark a paper extraction complete based on happy path alone — verify guard output
+- Do not give the paper-bot agent a way to place orders, edit strategy rules or approve its own requests
+- Do not update or delete rows of `agent_audit_log`

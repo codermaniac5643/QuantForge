@@ -29,7 +29,7 @@ Paper trading is now the only unseen test, since 2023-2026 has been seen for eve
 | 1 | Paper ledger: account, simulated fills with Dhan costs, daily value; replay of past days | Nothing new | **Built** |
 | 2 | Daily update and signals: bring data up to the last finished day, advance every account, say when the next review is | NSE holiday calendar; a daily update command | **Built** (below). Accounts follow the mix; the calendar matches all 229 trading days of 2026 |
 | 3 | Live prices over the Upstox websocket, reconnecting after drops; stale prices flagged | Owner's Upstox API app; market hours | Not built |
-| 4 | Agents and chat (design below) | Spending limit; a risk overlay in the engine | Not built |
+| 4 | Agents and chat (design below) | Spending limit; a risk overlay in the engine | **Started:** the policy-gated tool runtime, audit log and approvals are built ([AGENT_RUNTIME.md](../spec/AGENT_RUNTIME.md)). The agent loop, chat and daily note are not |
 | 5 | Frontend | Steps 1 to 4 | Separate plan |
 
 ## Step 2: what was built
@@ -105,6 +105,25 @@ There is one agent. It looks after four simulated accounts:
 | Nifty 200 held | The plain benchmark |
 
 The agent is a scheduled run with its own folder: one versioned settings file per account, a notes file as memory, and a log. Its tools only read (ledgers, signals, data checks) and propose changes; none can trade. In chat you name the account, so "cut risk on the momentum account" changes only that account's settings. One agent means one prompt, one set of tools and one daily spending cap to keep an eye on. If an account ever needs its own agent, its settings and notes are already kept apart, so it can be split out.
+
+### Policy-gated tool runtime (the agent's only way to act)
+
+Decided 2026-12-08; **built the same day** ([AGENT_RUNTIME.md](../spec/AGENT_RUNTIME.md)). Every action the agent takes is a **tool call**, and every tool call passes a **policy engine** before anything runs. This is the permission layer under the chat: chat messages become tool calls, and the policy file decides what happens to them.
+
+| Part | Design |
+|---|---|
+| Policy | One JSON file, `config/agent_policy.json` (not YAML). Per tool: allow, deny or require approval, which roles may call it, which accounts it may touch, limits on its arguments, and a limit on calls per day. Anything not listed is denied |
+| Roles | `agent` (the model) and `owner` (you). A rule can give the two different outcomes, for example unfreezing an account is allowed for you and needs your approval when the agent asks |
+| Never | Some tools are denied by name and cannot be unlocked by any rule or approval: placing orders, editing strategy rules, changing the fill rule, approving one's own request, deleting the audit log |
+| Approvals | A tool that needs approval is not run. It waits as a pending request with an expiry. Only the owner can approve or reject, and not the same actor who asked. The policy is checked again when approved |
+| Audit | Every call, whatever its outcome, is a new row in Postgres (`agent_audit_log`): who, which tool and account, the arguments, the decision and the rule that made it, the hash of the policy file in force, and the result. Rows are never changed or deleted; a database trigger refuses it. Approvals live in `agent_approvals` |
+| Spending | The model's own spend is limited separately by the daily spending guard. Tool calls have call-count limits in the policy |
+| Money | There is no tool that places an order. Orders exist only inside the simulation, created by code |
+| Approval screen | Terminal first (`quantforge agent approvals`, `approve`, `reject`). A React page comes with the frontend |
+
+First tools (all about the paper accounts): `list_accounts`, `read_account_status`, `read_spend`, `set_alert_threshold`, `freeze_account`, `unfreeze_account`, `propose_change`. Risk-cap tools are listed in the policy as denied until the backtest engine can run a risk overlay.
+
+Roles are labels the code enforces, not logins. They are enough for one owner on one Mac; a frontend with several users needs real sign-in first.
 
 ### What chat can change
 
