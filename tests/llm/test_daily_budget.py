@@ -102,11 +102,11 @@ def test_switched_off_and_too_long_an_answer_are_refused(tmp_path):
         run(llm.call(LLMRequest(prompt="x", max_tokens=5000), "chat"))
 
 
-def test_the_real_config_loads_and_stays_off():
+def test_the_real_config_loads_with_the_small_model_and_the_cap():
     from pathlib import Path
 
     from quantforge.config.loader import load_agents_llm_config
 
     loaded = load_agents_llm_config(Path(__file__).resolve().parents[2] / "config")
-    assert loaded.enabled is False and loaded.provider.model == "gpt-5.4-nano"
+    assert loaded.provider.model == "gpt-5.4-nano"
     assert loaded.budget.max_spend_usd_per_day == pytest.approx(0.17)

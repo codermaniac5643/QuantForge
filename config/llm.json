@@ -46,7 +46,7 @@
     }
   },
   "agents": {
-    "enabled": false,
+    "enabled": true,
     "provider": {
       "name": "openai",
       "base_url": "https://api.openai.com/v1",

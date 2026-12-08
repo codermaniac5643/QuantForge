@@ -75,6 +75,13 @@ def _uuid(text: str) -> uuid.UUID:
 @click.group("agent")
 def agent_group() -> None:
     """The agent's policy-gated tools, approvals and audit log."""
+    import logging
+
+    from quantforge.database.connection import engine
+
+    # The engine echoes every SQL statement in development; that drowns every agent command.
+    engine.echo = False
+    logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
 
 
 @agent_group.command("policy")
@@ -220,6 +227,14 @@ def chat_cmd(by: str) -> None:
     click.echo("QuantForge agent chat. All money is simulated. The agent never trades.")
     click.echo(f"Model: {config.provider.model}" + (f" ({problem}; slash commands only)" if problem else ""))
     click.echo(_HELP)
+    try:
+        _chat_loop(session, runtime, by, problem)
+    finally:
+        if session is not None:
+            session.close()
+
+
+def _chat_loop(session, runtime, by: str, problem) -> None:
     while True:
         try:
             text = click.prompt("\nyou", prompt_suffix="> ").strip()

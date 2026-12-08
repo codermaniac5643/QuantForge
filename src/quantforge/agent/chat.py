@@ -66,6 +66,13 @@ class ChatSession:
         self._tools_text = describe_tools(runtime.tools)
         self._history: list[tuple[str, str]] = []
         self._transcript_dir = transcript_dir
+        # One event loop for the whole chat: the provider's HTTP client stays tied to the loop
+        # of its first call, so a new loop per call breaks every call after the first.
+        self._loop = asyncio.new_event_loop()
+
+    def close(self) -> None:
+        if not self._loop.is_closed():
+            self._loop.close()
 
     def _context(self) -> dict:
         pending = [{"id": str(a.id), "tool": a.tool, "account": a.account, "asked_by": a.requested_by}
@@ -90,7 +97,7 @@ class ChatSession:
         for round_number in range(self._config.max_tool_rounds):
             prompt = build_chat_prompt(self._tools_text, self._history, context, text, results)
             try:
-                response = asyncio.run(self._llm.call(
+                response = self._loop.run_until_complete(self._llm.call(
                     LLMRequest(prompt=prompt, system_prompt=SYSTEM, max_tokens=700, temperature=0.1), "chat"))
             except BudgetExhaustedError as error:
                 turn.reply = ("Today's model spending limit is reached, so I cannot answer. "
