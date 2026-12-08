@@ -29,8 +29,8 @@ Paper trading is now the only unseen test, since 2023-2026 has been seen for eve
 | 1 | Paper ledger: account, simulated fills with Dhan costs, daily value; replay of past days | Nothing new | **Built** |
 | 2 | Daily update and signals: bring data up to the last finished day, advance every account, say when the next review is | NSE holiday calendar; a daily update command | **Built** (below). Accounts follow the mix; the calendar matches all 229 trading days of 2026 |
 | 3 | Live prices over the Upstox websocket, reconnecting after drops; stale prices flagged | Owner's Upstox API app; market hours | Not built |
-| 4 | Agents and chat (design below) | Spending limit; a risk overlay in the engine | **Built** (policy-gated runtime, audit log, approvals, daily note, chat: [AGENT_RUNTIME.md](../spec/AGENT_RUNTIME.md)), tested with a stand-in model. Off until the owner adds an OpenAI key. Not built: the React approval page |
-| 5 | Frontend | Steps 1 to 4 | Separate plan |
+| 4 | Agents and chat (design below) | Spending limit; a risk overlay in the engine | **Built** (policy-gated runtime, audit log, approvals, daily note, chat: [AGENT_RUNTIME.md](../spec/AGENT_RUNTIME.md)), tested with a stand-in model. Model switched on 2026-12-08 and tested with the real model (note, chat, policy refusals; about ₹1 for the test). Not built: the React approval page |
+| 5 | Frontend | Steps 1 to 4 | Separate plan; the owner and Claude discuss the design first. The first-review checklist is below, and its two known gaps feed the design |
 
 ## Step 2: what was built
 
@@ -198,3 +198,55 @@ The replay found that the contract engine never trades on the last day of its da
 | A demerger is seen only after its ex-date | The backtest sells the day before; live needs announced dates |
 | A share with no price is not assumed delisted | The order waits and is reported; someone must close it |
 | A replay cuts off prices but does not rebuild adjustments day by day | It does not prove each notice was public on that day |
+
+## Checklist: the first review, 31 December 2026
+
+Checked in a rehearsal on 2026-12-08 (data cut at 2026-06-30 and 2026-09-30, copies outside the repo): the review-day evening, then the next morning, for all three accounts. Every fill was at that day's open. What the rehearsal could not test is marked **live only**.
+
+**What to expect.** 31 December 2026 is a Thursday and a trading day. The three accounts review at its close. The new lists are computed from that day's files, which NSE publishes after the close, so the first run that sees them is on the morning of **1 January 2027**. Orders then wait for the next trading day's open. The fills are recorded by the run after that, when the open's file exists. If 1 January is an NSE holiday the open is the next trading day. (The holiday list held on 2026-12-08 stops in 2026, so 1 January is not known yet. The update refreshes it.)
+
+### 1. Before: 24 to 30 December
+
+1. `quantforge backtest paper update`: ends with "data runs through" the last trading day and "already through" for each account. Fix anything that stops it now, not on 1 January.
+2. `quantforge backtest paper signals`: each account says "next review: close of 2026-12-31".
+3. `quantforge agent note`: no alert breached, the model paragraph present, spending well under the limit.
+4. `git status` clean, so the rules the accounts were opened with have not changed. A changed rules file stops `advance` with "the rules, settings or costs changed".
+
+### 2. Evening of 31 December
+
+Nothing to run. Do not run the update on the evening: the day's files are not yet complete.
+
+### 3. Morning of 1 January (or the first trading morning after)
+
+1. `quantforge backtest paper update`. **Live only:** it downloads 31 December's NSE file, the corporate-action notices and the F&O list dated 2026-12-31.
+   - Expected: each account prints "+1 days, +0 fills" (or a few days if a holiday came between), and `paper_lowvol` / `paper_momentum` print "chosen 30". The mix prints both.
+   - If it stops at "F&O lists", the list for that date is not yet published: run it again later. **No account is advanced on partial data**, which is the safe outcome.
+   - If it stops at any other step, read the message; it names the step. Do not edit the data by hand.
+2. `quantforge backtest paper status paper_mix` (and the other two). Expected: "through 2026-12-31", value still ₹2,500,000, **"N orders wait for the next trading day's open"**: about 57 for the mix and 30 for each of the others (the rehearsal gave 57 and 30; the real numbers depend on the real lists and the overlap).
+3. `quantforge agent note`. It states the waiting orders and the next review.
+
+**Veto before fills.** The orders fill in the next run. To stop an account's orders, freeze it first: `quantforge agent call freeze_account --args '{"account": "paper_mix", "reason": "hold the first orders"}'`, or ask in `quantforge agent chat`. A frozen account is not advanced. Unfreeze afterwards with `unfreeze_account` (same arguments) and the orders fill at the open that day's file shows.
+
+### 4. The run after (the morning after the first open)
+
+1. `quantforge backtest paper update`. Expected: "+1 days, +57 fills" for the mix and "+30 fills" for the others.
+2. `quantforge backtest paper status <account>`: fills equal holdings (before any overlap), cash a few percent of value (whole shares), costs about ₹3,900 an account (0.16% a side on about ₹24 lakh).
+3. Spot-check three fills against the NSE file for that day: the price must equal that day's open.
+4. `quantforge agent audit`: only the calls you made and the agent's own reads and notes. No order, edit or approval by the agent.
+5. `quantforge agent note`, then commit nothing: the accounts, notes and spend logs are git-ignored by design.
+
+### 5. If something is wrong
+
+| Sign | Do |
+|---|---|
+| An account says "history changed" or "rules changed" | Stop. Do not reopen the account: find what changed (`git diff`). The ledger is append-only and the first record must not be edited. |
+| A fill price is not the day's open | Stop and keep the ledger. Note it in `research_log`. It is a bug, not data. |
+| The model's paragraph is dropped (numbers not in the facts) | Nothing to do: the note is complete without it. |
+| The spending limit is reached | Nothing to do: chat and notes fall back to code only. It resets at midnight, Asia/Kolkata. |
+| The update stops at the same step two days running | Run the step's own command (under `quantforge backtest data`) and read its report before trying again. |
+
+### Known gaps, stated plainly
+
+- **The review-day approval is not built as a gate.** The decision table says the bot proposes the list and waits for the owner. What exists is the freeze above: the review is recorded, the orders wait one run, and freezing an account stops them. The approvals table covers the agent's own tool calls, not review lists.
+- **The waiting orders' names are not printed**, only their count; the names appear as fills a run later. A printed list of the proposed names would let the owner decide before the fills.
+- Neither is needed for a correct first review; both belong in the frontend design.
