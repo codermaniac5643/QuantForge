@@ -28,6 +28,7 @@ Usage:
     quantforge backtest contract show <file>
     quantforge backtest contract decide <file>
     quantforge agent policy|call|approvals|approve|reject|audit   the agent's policy-gated tools
+    quantforge prices login|status|lookup|run|show               live prices from Upstox (display only)
     quantforge backtest data fetch|import|list|check
 """
 
@@ -47,6 +48,7 @@ from quantforge.cli.commands.strategy_report import strategy_report_cmd
 from quantforge.cli.commands.strategy_review import review_group
 from quantforge.cli.commands.strategy_variant import variant_group
 from quantforge.cli.commands.agent import agent_group
+from quantforge.cli.commands.prices import prices_group
 from quantforge.cli.commands.backtest import backtest_group
 
 
@@ -83,3 +85,4 @@ strategy_group.add_command(variant_group, name="variant")
 
 cli.add_command(backtest_group)
 cli.add_command(agent_group)
+cli.add_command(prices_group)

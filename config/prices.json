@@ -1,0 +1,36 @@
+{
+    "upstox": {
+        "login_url": "https://api.upstox.com/v2/login/authorization/dialog",
+        "token_url": "https://api.upstox.com/v2/login/authorization/token",
+        "profile_url": "https://api.upstox.com/v2/user/profile",
+        "feed_authorize_url": "https://api.upstox.com/v3/feed/market-data-feed/authorize",
+        "instruments_url": "https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz",
+        "timeout_seconds": 15,
+        "max_instrument_file_bytes": 52428800
+    },
+    "files": {
+        "folder": "prices_data",
+        "token": "upstox_token.json",
+        "instruments": "upstox_nse.json.gz",
+        "instruments_max_age_hours": 24
+    },
+    "session": {
+        "timezone": "Asia/Kolkata",
+        "connect_from": "09:00",
+        "close_at": "15:30",
+        "recv_timeout_seconds": 30
+    },
+    "reconnect": {
+        "delay_seconds": 5,
+        "max_consecutive_failures": 5,
+        "long_pause_seconds": 300
+    },
+    "storage": {
+        "flush_seconds": 1.0,
+        "stale_after_seconds": 60
+    },
+    "always_subscribe": ["NSE_INDEX|Nifty 200"],
+    "callback": {
+        "timeout_seconds": 180
+    }
+}

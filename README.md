@@ -308,6 +308,21 @@ Every action the paper-bot agent takes is a tool call judged by a JSON policy ([
 
 </details>
 
+<details>
+<summary><b>📡 Live prices</b>: <code>quantforge prices …</code></summary>
+
+Display only: live prices never change a ledger ([LIVE_PRICES.md](docs/spec/LIVE_PRICES.md)). Needs your Upstox keys in `.env`.
+
+| Command | Does |
+|---|---|
+| `prices login` | Once a day: log in to Upstox; the token is saved for today |
+| `prices status` | Token valid? Market open? Age of the newest price |
+| `prices run` | In market hours: stream prices for what the accounts hold, plus Nifty 200, into the database |
+| `prices show` | The stored prices, change from the previous close, age, STALE flag |
+| `prices lookup <SYMBOL>` | An NSE symbol's Upstox instrument key |
+
+</details>
+
 Add `--help` to any command for its options.
 
 ## 🛡 How the backtest stays honest

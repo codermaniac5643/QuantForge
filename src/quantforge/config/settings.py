@@ -26,6 +26,14 @@ class Settings(BaseSettings):
         description="OpenAI API key for direct access (optional — alternative to OpenRouter)",
     )
 
+    # --- Upstox (live prices; optional until you run `quantforge prices`) ---
+    upstox_api_key: str | None = Field(default=None, description="Upstox app API key (client id)")
+    upstox_api_secret: str | None = Field(default=None, description="Upstox app API secret")
+    upstox_redirect_uri: str | None = Field(
+        default=None,
+        description="Must equal the redirect URL registered in the Upstox app, e.g. http://127.0.0.1:8000/callback",
+    )
+
     # --- Research Sources ---
     # Optional — arXiv and OpenAlex need no key
     # Crossref polite pool accepts an email for higher rate limits
