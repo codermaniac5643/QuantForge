@@ -28,7 +28,7 @@ Paper trading is now the only unseen test, since 2023-2026 has been seen for eve
 |---|---|---|---|
 | 1 | Paper ledger: account, simulated fills with Dhan costs, daily value; replay of past days | Nothing new | **Built** |
 | 2 | Daily update and signals: bring data up to the last finished day, advance every account, say when the next review is | NSE holiday calendar; a daily update command | **Built** (below). Accounts follow the mix; the calendar matches all 229 trading days of 2026 |
-| 3 | Live prices over the Upstox websocket, reconnecting after drops; stale prices flagged | Owner's Upstox API app; market hours | **Built 2026-12-09** ([LIVE_PRICES.md](../spec/LIVE_PRICES.md)); tested with fakes and a local websocket. Not yet run against Upstox: needs the owner's keys in `.env` |
+| 3 | Live prices over the Upstox websocket, reconnecting after drops; stale prices flagged | Owner's Upstox API app; market hours | **Built 2026-12-09** ([LIVE_PRICES.md](../spec/LIVE_PRICES.md)); tested with fakes and a local websocket, and run against Upstox in market hours on 2026-12-09 (login, 60 s feed, prices stored). Not yet seen: the 15:30 close and the next-day restart |
 | 4 | Agents and chat (design below) | Spending limit; a risk overlay in the engine | **Built** (policy-gated runtime, audit log, approvals, daily note, chat: [AGENT_RUNTIME.md](../spec/AGENT_RUNTIME.md)), tested with a stand-in model. Model switched on 2026-12-08 and tested with the real model (note, chat, policy refusals; about ₹1 for the test). Not built: the React approval page |
 | 5 | Frontend | Steps 1 to 4 | Separate plan; the owner and Claude discuss the design first. The first-review checklist is below, and its two known gaps feed the design |
 

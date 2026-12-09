@@ -1,6 +1,6 @@
 # Live prices (Upstox websocket)
 
-**Status:** built and tested with fakes and a local websocket server (2026-12-09). **Not yet run against Upstox**: it needs the owner's three Upstox keys in `.env` and a market-hours run.
+**Status:** built, tested with fakes and a local websocket server, and **run against Upstox on 2026-12-09 during market hours**: login worked, one session of 60 s read 257 messages (364 prices, none skipped, no failures) for RELIANCE, TCS, HDFCBANK and Nifty 200, all stored and shown with their change from the previous close.
 
 Live prices are **display only**. They feed the dashboard so an account's value moves during the day. They never touch a ledger: fills, daily values and reviews come from NSE's daily files, and the agent has no tool that reads or writes prices.
 
@@ -45,4 +45,4 @@ Everything adjustable is in `config/prices.json`. `prices/MarketDataFeed.proto` 
 - **Symbols without a key.** A held symbol Upstox no longer lists (a renamed or delisted stock) is reported and skipped, not an error.
 - **Staleness.** A price older than `stale_after_seconds` (60) is flagged STALE in `show` and `status`; a dashboard must show it as such, not as a live number.
 - **Security.** The login server listens on 127.0.0.1 only and accepts one request with the right path and `state`; error messages never repeat the secret, the code or Upstox's reply body.
-- **Not rehearsed:** the real Upstox login and feed (needs your keys and the market open); the 15:30 close and the next-morning restart.
+- **Not yet seen live:** the 15:30 close ending a session on its own, and the next-morning login and restart. A long unattended run has not been tried.
