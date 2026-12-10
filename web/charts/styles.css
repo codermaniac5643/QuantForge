@@ -93,3 +93,7 @@ body { display:flex; flex-direction:column; }
 #xList { border:1px solid #ddd; max-height:210px; overflow:auto; display:grid; grid-template-columns:repeat(3,1fr); gap:0 8px; padding:4px 8px; margin:4px 0; }
 #xList label { padding:1px 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } #xList small { color:#999; }
 #xCount { color:#555; } #xMsg { margin-left:10px; color:#333; font-size:12px; }
+
+/* sign-in (app chrome, not the chart design) */
+#who { margin-left:10px; color:#555; font-size:11px; }
+#signOutBtn { font:inherit; font-size:11px; padding:2px 8px; margin-left:6px; border:1px solid #767676; background:#efefef; cursor:pointer; border-radius:3px; }

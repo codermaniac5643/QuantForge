@@ -15,6 +15,7 @@ from quantforge.backtesting.data.store import DatasetError
 from quantforge.charts import benchmark, indicators, series, store, watchlists
 from quantforge.charts.settings import load_chart_settings
 from quantforge.web.server import create_app
+from tests.conftest import sign_in
 
 ROOT = Path(__file__).resolve().parents[2]
 SETTINGS = load_chart_settings(ROOT / "config")
@@ -165,14 +166,17 @@ def test_watchlists_load_falls_back_to_default(tmp_path):
 # ── Web routes ───────────────────────────────────────────────────────────────
 
 @pytest.fixture
-def client(tmp_path):
+def client(tmp_path, auth_service):
     out = tmp_path / SETTINGS.folder
     out.mkdir()
     table = pd.concat([_engine_table()] * 1).reset_index(drop=True)
     bars = store.to_bars(table)
     store.write(bars, out / "bars.parquet", 1000)
     (out / "manifest.json").write_text(json.dumps(store.manifest_for(bars, {})))
-    return TestClient(create_app(ROOT, data_dir=tmp_path, settings=SETTINGS))
+    client = TestClient(create_app(ROOT, data_dir=tmp_path, settings=SETTINGS, accounts_dir=tmp_path / "accounts",
+                                   auth=auth_service, extra_hosts={"testserver"}))
+    sign_in(client)
+    return client
 
 
 def test_routes_serve_the_page_and_the_data(client):

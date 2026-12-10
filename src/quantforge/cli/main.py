@@ -31,6 +31,7 @@ Usage:
     quantforge prices login|status|lookup|run|show               live prices from Upstox (display only)
     quantforge backtest data fetch|import|list|check
     quantforge charts build                                      chart prices and the Nifty 200 benchmark
+    quantforge auth add-user|passwd|users|disable|enable|unlock|end-sessions|events   web sign-in
     quantforge serve [--port 8765]                               the local chart page (127.0.0.1 only)
 """
 
@@ -53,6 +54,7 @@ from quantforge.cli.commands.agent import agent_group
 from quantforge.cli.commands.prices import prices_group
 from quantforge.cli.commands.backtest import backtest_group
 from quantforge.cli.commands.charts import charts_group, serve_cmd
+from quantforge.cli.commands.auth import auth_group
 
 
 @click.group()
@@ -91,3 +93,4 @@ cli.add_command(agent_group)
 cli.add_command(prices_group)
 cli.add_command(charts_group)
 cli.add_command(serve_cmd)
+cli.add_command(auth_group)

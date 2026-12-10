@@ -326,12 +326,13 @@ Display only: live prices never change a ledger ([LIVE_PRICES.md](docs/spec/LIVE
 <details>
 <summary><b>📈 Chart page</b>: <code>quantforge serve</code>, <code>quantforge charts build</code></summary>
 
-A MarketSmith-style chart of any of about 1,250 NSE shares, using the same adjusted prices the backtests use, with the Nifty 200 band and a relative-strength line ([CHARTS.md](docs/spec/CHARTS.md)). Every paper fill shows as an arrow. A trade list shows P&L, and each account's starting and final capital is shown. Charts print to A4 or export as PDF, JPG or PNG. It is read only and runs on 127.0.0.1 only.
+A MarketSmith-style chart of any of about 1,250 NSE shares, using the same adjusted prices the backtests use, with the Nifty 200 band and a relative-strength line ([CHARTS.md](docs/spec/CHARTS.md)). Every paper fill shows as an arrow. A trade list shows P&L, and each account's starting and final capital is shown. Charts print to A4 or export as PDF, JPG or PNG. It is read only, runs on 127.0.0.1 only, and needs a sign-in ([WEB_AUTH.md](docs/spec/WEB_AUTH.md)): run `alembic upgrade head` and `quantforge auth add-user <name>` once.
 
 | Command | Does |
 |---|---|
 | `charts build` | Rebuild the chart prices and bring the Nifty 200 benchmark up to date (about a minute; `paper update` also does it) |
 | `serve` | Open the page at http://127.0.0.1:8765/charts/ (`--port`, `--no-browser`) |
+| `auth add-user <name>` | Create a web user (hidden password prompt). Also: `passwd`, `users`, `unlock`, `disable`, `enable`, `end-sessions`, `events` |
 | `charts export` | Printable charts (with the paper-trade arrows) of every traded share into `outputs/charts` |
 
 </details>
@@ -378,6 +379,7 @@ docs/                   specs, plans, reviews
 | Agent chat and daily note | ✅ Working (small model, daily spending cap) |
 | Live prices (Upstox websocket) | ✅ Working, display only |
 | Chart page with paper trades, print and export | ✅ Working ([CHARTS.md](docs/spec/CHARTS.md)) |
+| Web sign-in (JWT, 12-hour sessions, lockout, CSRF) | ✅ Working ([WEB_AUTH.md](docs/spec/WEB_AUTH.md)) |
 | Short selling, futures | ⬜ Not built |
 
 **Reproducing the results above takes more than cloning.** Papers, extracted specs and price data are not in this repository. A contract only runs against its approved spec in your own database, and experiment files name data snapshots by download date. Downloaded data may also have been revised. Check NSE's and Upstox's terms before using their data.
@@ -397,6 +399,7 @@ docs/                   specs, plans, reviews
 | Agent runtime: policy, audit, approvals | [AGENT_RUNTIME.md](docs/spec/AGENT_RUNTIME.md) |
 | Live prices | [LIVE_PRICES.md](docs/spec/LIVE_PRICES.md) |
 | Chart page | [CHARTS.md](docs/spec/CHARTS.md) |
+| Web sign-in | [WEB_AUTH.md](docs/spec/WEB_AUTH.md) |
 | Strategy spec format | [STRATEGY_SCHEMA.md](docs/spec/STRATEGY_SCHEMA.md) |
 | Strategy reviews | [docs/reviews/](docs/reviews/) |
 

@@ -17,6 +17,7 @@ from pathlib import Path
 
 import click
 import httpx
+from sqlalchemy.exc import SQLAlchemyError
 
 from quantforge.backtesting.data.store import DatasetError
 
@@ -105,8 +106,19 @@ def serve_cmd(port: int, no_browser: bool, accounts_dir: Path | None) -> None:
 
     from quantforge.web.server import create_app
 
-    app = create_app(Path.cwd(), accounts_dir=accounts_dir.resolve() if accounts_dir else None)
-    url = f"http://{HOST}:{port}/charts/"
+    from quantforge.auth.service import AuthError, build_service
+
+    try:
+        auth = build_service(Path.cwd())
+        if not auth.users():
+            click.echo("no web users yet: run `quantforge auth add-user <name>` first, or you cannot sign in")
+    except AuthError as error:
+        raise click.ClickException(str(error)) from error
+    except SQLAlchemyError as error:
+        raise click.ClickException(f"database error ({type(error).__name__}); "
+                                   "is migration 006 applied? run: alembic upgrade head") from error
+    app = create_app(Path.cwd(), accounts_dir=accounts_dir.resolve() if accounts_dir else None, auth=auth)
+    url = f"http://{HOST}:{port}/charts/"   # sends you to /signin/ first when not signed in
     click.echo(f"serving {url}  (Ctrl+C to stop)")
     if not no_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()

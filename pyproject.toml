@@ -29,6 +29,8 @@ dependencies = [
     "uvicorn>=0.29",
     "matplotlib>=3.8",
     "mplfinance>=0.12.10b0",
+    "pyjwt>=2.8",
+    "argon2-cffi>=23.1",
 ]
 
 [project.scripts]

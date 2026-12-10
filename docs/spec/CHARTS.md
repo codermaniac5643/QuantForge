@@ -16,7 +16,7 @@ quantforge charts export     # printable charts of every traded share into outpu
                              # (--scope open, --tf W, --fmt pdf, --size screen, --months-before 6)
 ```
 
-The server listens on 127.0.0.1 only and has no login. Port 8000 is left free for the Upstox login callback.
+The server listens on 127.0.0.1 only, and every page needs a sign-in ([WEB_AUTH.md](WEB_AUTH.md)). Port 8000 is left free for the Upstox login callback.
 
 ## Data
 
@@ -96,9 +96,8 @@ These differed, as chosen:
 | `GET /api/charts/export/{symbol}?tf=&fmt=pdf\|jpg\|png&size=a4\|screen&start=&end=&download=` | The printable chart with arrows |
 | `POST /api/charts/export/bulk[?save=true]` | `{symbols, tf, fmt, size, window: trade\|recent, months_before, combine_pdf}`: a ZIP or one PDF, or saved into `outputs/charts/`. Unknown shares are reported, never fatal |
 
-Symbols are only looked up in the manifest, so no file path ever comes from the browser. Every response is sent with `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
+Every route needs a sign-in, and changes need the CSRF token ([WEB_AUTH.md](WEB_AUTH.md)). Symbols are only looked up in the manifest, so no file path ever comes from the browser. Every response is sent with `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
 
 ## Not built yet
 
 - Showing the chart page inside the main dashboard, once the main frontend is built (owner's decision, 2026-12-10).
-- A login. The page listens on 127.0.0.1 only; JWT authentication is the next piece of work.

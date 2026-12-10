@@ -1,0 +1,312 @@
+"""Web sign-in: passwords, JWT sessions, lockout, sign-out, CSRF, host check and the CLI."""
+
+from __future__ import annotations
+
+import os
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import jwt
+import pytest
+from click.testing import CliRunner
+from fastapi.testclient import TestClient
+from sqlalchemy import select, text
+from sqlalchemy.exc import DBAPIError
+
+from quantforge.auth import service as auth_module
+from quantforge.auth.service import AuthError, AuthService, load_or_create_secret
+from quantforge.database.models.auth import WebAuthEventRecord, WebUserRecord
+from quantforge.web.auth import _safe_next
+from quantforge.web.server import create_app
+from tests.conftest import TEST_PASSWORD, TEST_USER, sign_in
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = datetime(2026, 12, 10, 9, 0, tzinfo=timezone.utc)
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+@pytest.fixture
+def clocked(auth_service):
+    """The same service with a clock the test can move."""
+    clock = Clock()
+    service = AuthService(auth_service.settings, auth_service._secret, auth_service._sessions, clock=clock)
+    return service, clock
+
+
+def _events(service) -> list[str]:
+    return [e.event for e in reversed(service.events(100))]
+
+
+# ── Users ────────────────────────────────────────────────────────────────────
+
+def test_passwords_are_stored_only_as_argon2_hashes(auth_service, session_factory):
+    with session_factory() as db:
+        user = db.scalar(select(WebUserRecord).where(WebUserRecord.username == TEST_USER))
+    assert user.password_hash.startswith("$argon2id$") and TEST_PASSWORD not in user.password_hash
+
+
+@pytest.mark.parametrize("name, password, message", [
+    ("ab", "long enough password", "3-64 characters"),
+    ("bad name!", "long enough password", "3-64 characters"),
+    ("newuser", "short", "at least 12"),
+    ("longusername1", "longusername1", "must not be the username"),
+    (TEST_USER, "another long password", "already exists"),
+])
+def test_bad_users_are_refused(auth_service, name, password, message):
+    with pytest.raises(AuthError, match=message):
+        auth_service.add_user(name, password)
+
+
+def test_usernames_are_case_insensitive(auth_service):
+    assert auth_service.sign_in("  TESTER ", TEST_PASSWORD).username == TEST_USER
+
+
+# ── Sign-in and tokens ───────────────────────────────────────────────────────
+
+def test_sign_in_gives_a_token_naming_a_session(auth_service):
+    done = auth_service.sign_in(TEST_USER, TEST_PASSWORD, "pytest")
+    claims = jwt.decode(done.token, auth_service._secret, algorithms=["HS256"], audience="quantforge-web")
+    assert claims["sub"] == TEST_USER and claims["csrf"] == done.csrf and claims["iss"] == "quantforge"
+    assert claims["exp"] - claims["iat"] == 12 * 3600
+    who = auth_service.check(done.token)
+    assert who.username == TEST_USER and str(who.session_id) == claims["jti"]
+
+
+def test_wrong_password_and_unknown_user_look_the_same(auth_service):
+    for name, password in ((TEST_USER, "wrong password!"), ("nobody", TEST_PASSWORD), ("", "")):
+        with pytest.raises(AuthError, match="^wrong username or password$") as caught:
+            auth_service.sign_in(name, password)
+        assert caught.value.status == 401
+    assert _events(auth_service)[-3:] == ["login_failed"] * 3
+
+
+def test_five_wrong_passwords_lock_for_fifteen_minutes(clocked):
+    service, clock = clocked
+    for _ in range(4):
+        with pytest.raises(AuthError, match="wrong username"):
+            service.sign_in(TEST_USER, "wrong password!")
+    service.sign_in(TEST_USER, TEST_PASSWORD)                        # success resets the count
+    for _ in range(5):
+        with pytest.raises(AuthError, match="wrong username"):
+            service.sign_in(TEST_USER, "wrong password!")
+    with pytest.raises(AuthError, match="too many wrong passwords") as caught:
+        service.sign_in(TEST_USER, TEST_PASSWORD)                    # right password, still locked
+    assert caught.value.status == 429
+    assert service.users()[0]["locked_until"] == clock.now + timedelta(minutes=15)
+    clock.now += timedelta(minutes=15, seconds=1)
+    assert service.sign_in(TEST_USER, TEST_PASSWORD).username == TEST_USER
+    assert "locked" in _events(service) and "login_refused" in _events(service)
+
+
+def test_unlock_lifts_a_lock(clocked):
+    service, _ = clocked
+    for _ in range(5):
+        with pytest.raises(AuthError):
+            service.sign_in(TEST_USER, "wrong password!")
+    service.unlock(TEST_USER)
+    assert service.sign_in(TEST_USER, TEST_PASSWORD)
+
+
+def test_a_session_ends_at_sign_out_expiry_password_change_and_disable(clocked):
+    service, clock = clocked
+    out = service.sign_in(TEST_USER, TEST_PASSWORD)
+    service.sign_out(service.check(out.token))
+    with pytest.raises(AuthError, match="session has ended"):
+        service.check(out.token)
+
+    late = service.sign_in(TEST_USER, TEST_PASSWORD)
+    clock.now += timedelta(hours=12, seconds=1)
+    with pytest.raises(AuthError):
+        service.check(late.token)
+
+    changed = service.sign_in(TEST_USER, TEST_PASSWORD)
+    assert service.set_password(TEST_USER, "a brand new password") >= 1
+    with pytest.raises(AuthError):
+        service.check(changed.token)
+    with pytest.raises(AuthError):
+        service.sign_in(TEST_USER, TEST_PASSWORD)
+
+    disabled = service.sign_in(TEST_USER, "a brand new password")
+    service.set_disabled(TEST_USER, True)
+    with pytest.raises(AuthError):
+        service.check(disabled.token)
+    with pytest.raises(AuthError, match="wrong username or password"):
+        service.sign_in(TEST_USER, "a brand new password")
+    service.set_disabled(TEST_USER, False)
+    assert service.sign_in(TEST_USER, "a brand new password")
+
+
+def test_forged_and_tampered_tokens_are_refused(auth_service):
+    good = auth_service.sign_in(TEST_USER, TEST_PASSWORD)
+    claims = jwt.decode(good.token, auth_service._secret, algorithms=["HS256"], audience="quantforge-web")
+    forged = [
+        jwt.encode(claims, b"another secret that is long enough to sign with" * 2, algorithm="HS256"),
+        jwt.encode({**claims, "sub": "admin"}, b"x" * 64, algorithm="HS256"),
+        jwt.encode(claims, None, algorithm="none"),
+        jwt.encode({**claims, "aud": "elsewhere"}, auth_service._secret, algorithm="HS256"),
+        jwt.encode({k: v for k, v in claims.items() if k != "csrf"}, auth_service._secret, algorithm="HS256"),
+        jwt.encode({**claims, "jti": str(uuid.uuid4())}, auth_service._secret, algorithm="HS256"),
+        jwt.encode({**claims, "sub": "someone"}, auth_service._secret, algorithm="HS256"),
+        good.token[:-2] + ("AA" if not good.token.endswith("AA") else "BB"),
+        "not a token",
+    ]
+    for token in forged:
+        with pytest.raises(AuthError):
+            auth_service.check(token)
+
+
+def test_the_event_log_is_append_only(auth_service, session_factory):
+    with session_factory() as db:
+        db.execute(text("""
+            CREATE OR REPLACE FUNCTION web_auth_events_no_change() RETURNS trigger AS $$
+            BEGIN RAISE EXCEPTION 'web_auth_events is append-only'; END; $$ LANGUAGE plpgsql;
+            DROP TRIGGER IF EXISTS web_auth_events_append_only ON web_auth_events;
+            CREATE TRIGGER web_auth_events_append_only BEFORE UPDATE OR DELETE ON web_auth_events
+            FOR EACH ROW EXECUTE FUNCTION web_auth_events_no_change();"""))
+        assert db.scalar(select(WebAuthEventRecord).limit(1)) is not None
+        with pytest.raises(DBAPIError, match="append-only"):
+            db.execute(text("DELETE FROM web_auth_events"))
+
+
+# ── Secret file ──────────────────────────────────────────────────────────────
+
+def test_the_secret_file_is_private_and_checked(tmp_path):
+    path = tmp_path / "auth_data" / "jwt_secret.key"
+    key = load_or_create_secret(path)
+    assert len(key) == 128 and oct(path.stat().st_mode & 0o777) == "0o600"
+    assert oct(path.parent.stat().st_mode & 0o777) == "0o700"
+    assert load_or_create_secret(path) == key
+    os.chmod(path, 0o644)
+    with pytest.raises(AuthError, match="chmod 600"):
+        load_or_create_secret(path)
+    os.chmod(path, 0o600)
+    path.write_bytes(b"short")
+    with pytest.raises(AuthError, match="too short"):
+        load_or_create_secret(path)
+
+
+# ── Web ──────────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def web(auth_service, tmp_path):
+    (tmp_path / "accounts").mkdir()
+    app = create_app(ROOT, data_dir=tmp_path, accounts_dir=tmp_path / "accounts", auth=auth_service,
+                     extra_hosts={"testserver"})
+    return TestClient(app)
+
+
+def test_everything_but_the_sign_in_page_needs_a_session(web):
+    assert web.get("/api/charts/version").status_code == 401
+    assert web.get("/api/auth/me").status_code == 401
+    page = web.get("/charts/?symbol=TCS", follow_redirects=False)
+    assert page.status_code == 303 and page.headers["location"] == "/signin/?next=/charts/?symbol=TCS"
+    assert web.get("/charts/app.js", follow_redirects=False).status_code == 303
+    signin = web.get("/signin/")
+    assert signin.status_code == 200 and "Sign in" in signin.text
+    assert "script-src 'self'" in signin.headers["content-security-policy"]
+    assert signin.headers["x-frame-options"] == "DENY" and signin.headers["cache-control"] == "no-store"
+    assert web.put("/api/charts/watchlists", json={}).status_code == 401
+
+
+def test_requests_for_another_host_are_refused(web):
+    assert web.get("/signin/", headers={"host": "evil.example"}).status_code == 400
+    assert web.get("/signin/", headers={"host": "localhost:8765"}).status_code == 200
+
+
+def test_sign_in_sets_strict_http_only_cookies(web):
+    response = web.post("/api/auth/login", json={"username": TEST_USER, "password": TEST_PASSWORD})
+    assert response.status_code == 200 and response.json()["username"] == TEST_USER
+    cookies = response.headers.get_list("set-cookie")
+    session = next(c for c in cookies if c.startswith("qf_session="))
+    csrf = next(c for c in cookies if c.startswith("qf_csrf="))
+    assert "HttpOnly" in session and "SameSite=strict" in session and "Max-Age=43200" in session
+    assert "HttpOnly" not in csrf and "SameSite=strict" in csrf
+    assert web.get("/api/auth/me").json()["username"] == TEST_USER
+    assert web.get("/charts/").status_code == 200
+
+
+def test_bad_sign_in_requests(web):
+    wrong = web.post("/api/auth/login", json={"username": TEST_USER, "password": "nope nope nope"})
+    assert wrong.status_code == 401 and "qf_session" not in wrong.headers.get("set-cookie", "")
+    assert web.post("/api/auth/login", data={"username": TEST_USER, "password": TEST_PASSWORD}).status_code == 415
+    assert web.post("/api/auth/login", content=b"{}", headers={"content-type": "application/json"}).status_code == 400
+    foreign = web.post("/api/auth/login", json={"username": TEST_USER, "password": TEST_PASSWORD},
+                       headers={"origin": "https://evil.example"})
+    assert foreign.status_code == 403
+
+
+def test_changes_need_the_csrf_token(web):
+    sign_in(web)
+    token = web.headers.pop("X-CSRF-Token")
+    assert web.put("/api/charts/watchlists", json={"lists": {"a": []}}).status_code == 403
+    assert web.put("/api/charts/watchlists", json={"lists": {"a": []}},
+                   headers={"X-CSRF-Token": "guess"}).status_code == 403
+    assert web.put("/api/charts/watchlists", json={"lists": {"a": []}},
+                   headers={"X-CSRF-Token": token}).status_code == 200
+
+
+def test_bearer_tokens_work_without_cookies_or_csrf(web, auth_service):
+    token = auth_service.sign_in(TEST_USER, TEST_PASSWORD).token
+    bearer = {"authorization": f"Bearer {token}"}
+    assert web.get("/api/auth/me", headers=bearer).json()["username"] == TEST_USER
+    assert web.put("/api/charts/watchlists", json={"lists": {"a": []}}, headers=bearer).status_code == 200
+    assert web.get("/api/auth/me", headers={"authorization": "Bearer junk"}).status_code == 401
+
+
+def test_sign_out_ends_the_session_and_clears_cookies(web):
+    sign_in(web)
+    out = web.post("/api/auth/logout")
+    assert out.status_code == 200
+    assert all("Max-Age=0" in c or "expires=" in c.lower() for c in out.headers.get_list("set-cookie"))
+    web.cookies.clear()
+    assert web.get("/api/auth/me").status_code == 401
+
+
+def test_a_copied_cookie_stops_working_after_sign_out(web):
+    sign_in(web)
+    stolen = web.cookies.get("qf_session")
+    web.post("/api/auth/logout")
+    web.cookies.set("qf_session", stolen)            # the copy, put back after sign-out
+    assert web.get("/api/auth/me").status_code == 401
+
+
+@pytest.mark.parametrize("target, expected", [
+    ("/charts/?symbol=TCS", "/charts/?symbol=TCS"), ("//evil.example", "/"), ("https://evil.example", "/"),
+    ("/\\evil.example", "/"), (None, "/"), ("", "/"),
+])
+def test_next_only_goes_to_this_server(target, expected):
+    assert _safe_next(target) == expected
+
+
+# ── Command line ─────────────────────────────────────────────────────────────
+
+def test_cli_adds_and_lists_users_with_a_hidden_prompt(auth_service, monkeypatch):
+    from quantforge.cli.commands import auth as cli_auth
+    from quantforge.cli.main import cli
+
+    monkeypatch.setattr(cli_auth, "build_service", lambda root: auth_service)
+    runner = CliRunner()
+    added = runner.invoke(cli, ["auth", "add-user", "Second"], input="a long password 1\na long password 1\n")
+    assert added.exit_code == 0 and "user second created" in added.output
+    assert "a long password 1" not in added.output
+    listed = runner.invoke(cli, ["auth", "users"])
+    assert "second" in listed.output and TEST_USER in listed.output and "active" in listed.output
+    dup = runner.invoke(cli, ["auth", "add-user", "second"], input="a long password 1\na long password 1\n")
+    assert dup.exit_code != 0 and "already exists" in dup.output
+    assert "user_added" in runner.invoke(cli, ["auth", "events"]).output
+    assert runner.invoke(cli, ["auth", "unlock", "nobody"]).exit_code != 0
+
+
+def test_build_service_reads_the_real_config(tmp_path, monkeypatch):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "auth.json").write_text((ROOT / "config" / "auth.json").read_text())
+    service = auth_module.build_service(tmp_path, sessions=lambda: None)
+    assert service.settings.session_hours == 12 and service.settings.max_failed_attempts == 5
+    assert (tmp_path / "auth_data" / "jwt_secret.key").is_file()

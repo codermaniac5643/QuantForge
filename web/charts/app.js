@@ -301,8 +301,29 @@ function onCrosshair(p) {
 }
 
 // ---------- loading ----------
+// Every call goes through send(): it adds the CSRF token to changes, and an ended session
+// (401) goes to the sign-in page and back here afterwards.
+function csrfToken() {
+  const m = document.cookie.match(/(?:^|;\s*)qf_csrf=([^;]+)/);
+  return m ? decodeURIComponent(m[1]) : "";
+}
+async function send(path, opts = {}) {
+  const method = (opts.method || "GET").toUpperCase();
+  const headers = { ...(opts.headers || {}) };
+  if (!["GET", "HEAD"].includes(method)) headers["X-CSRF-Token"] = csrfToken();
+  const r = await fetch(path, { ...opts, method, headers, credentials: "same-origin" });
+  if (r.status === 401) {
+    location.href = "/signin/?next=" + encodeURIComponent(location.pathname + location.search);
+    throw new Error("signed out");
+  }
+  return r;
+}
+async function signOut() {
+  await send("/api/auth/logout", { method: "POST" }).catch(() => {});
+  location.href = "/signin/";
+}
 async function api(path) {
-  const r = await fetch(path);
+  const r = await send(path);
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
   return r.json();
 }
@@ -411,7 +432,7 @@ async function loadWatchlists() {
   renderSide();
 }
 async function saveWatchlists() {
-  const r = await fetch("/api/charts/watchlists", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(WL) });
+  const r = await send("/api/charts/watchlists", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(WL) });
   const data = await r.json();
   if (!r.ok) return toast("Could not save watchlist: " + (data.detail || r.statusText));
   WL = toObjects(data);
@@ -498,6 +519,8 @@ async function init() {
   if (q.get("symbol")) state.symbol = q.get("symbol").toUpperCase();
   if (q.get("tf")) state.tf = q.get("tf").toUpperCase();
   state.market = "stocks";
+  $("signOutBtn").onclick = signOut;
+  api("/api/auth/me").then((u) => ($("who").textContent = u.username)).catch(() => {});
   try {
     const v = await api("/api/charts/version");
     if (v.defaultSymbol) DEFAULT_SYMBOL = v.defaultSymbol;
@@ -707,12 +730,12 @@ async function runExport() {
       if (save) throw new Error("Saving to the folder is for several shares: choose “Several shares”, or use Download.");
       const q = new URLSearchParams({ tf, fmt, size, download: "true" });
       if (tf === state.tf) { const w = visibleWindow(); q.set("start", w.start); q.set("end", w.end); }
-      r = await fetch(`/api/charts/export/${encodeURIComponent(state.symbol)}?${q}`);
+      r = await send(`/api/charts/export/${encodeURIComponent(state.symbol)}?${q}`);
       name = `${state.symbol}_chart.${fmt}`;
     } else {
       const symbols = xCandidates.filter((c) => c.checked).map((c) => c.symbol);
       if (!symbols.length) throw new Error("Tick at least one share.");
-      r = await fetch("/api/charts/export/bulk" + (save ? "?save=true" : ""), { method: "POST", headers: { "Content-Type": "application/json" },
+      r = await send("/api/charts/export/bulk" + (save ? "?save=true" : ""), { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ symbols, tf, fmt, size, window: $("xWindow").value, months_before: +$("xMonths").value || 9,
           combine_pdf: $("xCombine").checked && fmt === "pdf" }) });
     }

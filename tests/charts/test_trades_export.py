@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from quantforge.charts import export, store, trades
 from quantforge.charts.settings import load_chart_settings
 from quantforge.web.server import create_app
+from tests.conftest import sign_in
 
 ROOT = Path(__file__).resolve().parents[2]
 SETTINGS = load_chart_settings(ROOT / "config")
@@ -179,7 +180,7 @@ def _engine_rows(symbol, bars):
 
 
 @pytest.fixture
-def client(tmp_path):
+def client(tmp_path, auth_service):
     out = tmp_path / "data" / SETTINGS.folder
     out.mkdir(parents=True)
     bars = store.to_bars(pd.concat([_engine_rows("AAA", _bars()), _engine_rows("BBB", _bars())]))
@@ -193,8 +194,9 @@ def client(tmp_path):
         holdings=[{"asset": "BBB", "units": 2, "price": 100, "value": 200}],
         values=[{"date": "2024-06-28", "equity": 1003, "cash": 803, "costs": 3}])))
     app = create_app(ROOT, data_dir=tmp_path / "data", settings=SETTINGS, accounts_dir=accounts,
-                     outputs_dir=tmp_path / "outputs")
+                     outputs_dir=tmp_path / "outputs", auth=auth_service, extra_hosts={"testserver"})
     client = TestClient(app)
+    sign_in(client)
     client.tmp = tmp_path
     return client
 

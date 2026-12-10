@@ -1,10 +1,12 @@
 # src/quantforge/web/server.py
 """
-QuantForge's local web service. Binds to 127.0.0.1 only (see `quantforge serve`); there is
-no login, so it must never listen on another address. Read only, apart from your own chart
-watchlists and the chart files you export into outputs/charts: nothing here changes a
-ledger, an account or a strategy.
+QuantForge's local web service. Binds to 127.0.0.1 only (see `quantforge serve`), and every
+page and API needs a sign-in (web/auth.py, docs/spec/WEB_AUTH.md). Read only, apart from your
+own chart watchlists and the chart files you export into outputs/charts: nothing here changes
+a ledger, an account or a strategy.
 
+    /signin/                 the sign-in page (public)
+    /api/auth/...            sign in, sign out, who am I
     /charts/                 the chart page (white MarketSmith design)
     /api/charts/...          its data
 """
@@ -18,10 +20,11 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from quantforge.auth.service import AuthService, build_service
 from quantforge.charts import benchmark, export, indicators, series, store, trades, watchlists
 from quantforge.charts.settings import ChartSettings, load_chart_settings
 
-BUILD = "charts-m4"
+BUILD = "charts-m4+auth"
 
 
 def _accounts_dir(root: Path) -> Path:
@@ -44,7 +47,8 @@ def create_sources(root: Path, accounts_dir: Path | None = None):
 
 
 def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings | None = None,
-               accounts_dir: Path | None = None, outputs_dir: Path | None = None) -> FastAPI:
+               accounts_dir: Path | None = None, outputs_dir: Path | None = None,
+               auth: AuthService | None = None, extra_hosts: set[str] = frozenset()) -> FastAPI:
     settings = settings or load_chart_settings(root / "config")
     data_dir = data_dir or root / "market_data"
     accounts_dir = accounts_dir or _accounts_dir(root)
@@ -55,12 +59,23 @@ def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings
     cache: dict[str, object] = {}
 
     app = FastAPI(title="QuantForge", docs_url=None, redoc_url=None, openapi_url=None)
+    from quantforge.web import auth as web_auth
+
+    # Added first, so it runs after no_cache below (the last middleware added runs first): every
+    # response, refusals included, still gets the no-store and nosniff headers.
+    web_auth.install(app, auth or build_service(root), root / "web" / "signin", extra_hosts)
 
     @app.middleware("http")
     async def no_cache(request: Request, call_next):
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        # Scripts only from this server, never inline; the chart code sets inline styles.
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+            "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         return response
 
     def known() -> dict[str, dict]:
@@ -197,7 +212,7 @@ def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings
 
     @app.get("/", include_in_schema=False)
     def home() -> RedirectResponse:
-        return RedirectResponse("/charts/")
+        return RedirectResponse("/charts/", status_code=303)
 
     @app.get("/charts/", include_in_schema=False)
     def charts_page() -> HTMLResponse:

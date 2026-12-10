@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sign in · QuantForge</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="signin.css">
+</head>
+<body>
+<main>
+  <div class="brand"><span class="ring"></span>QUANTFORGE</div>
+  <form id="form" autocomplete="on" novalidate>
+    <h1>Sign in</h1>
+    <label>Username<input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
+    <label>Password<input id="password" name="password" type="password" autocomplete="current-password" required></label>
+    <button id="go" type="submit">Sign in</button>
+    <p id="msg" role="alert" hidden></p>
+  </form>
+  <p class="note"><span class="dot"></span>SIMULATED MONEY · runs on this computer only</p>
+</main>
+<script src="signin.js"></script>
+</body>
+</html>
