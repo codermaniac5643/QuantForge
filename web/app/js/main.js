@@ -65,13 +65,41 @@ function openTab(path, title) {
   sessionStorage.setItem(TABS_KEY, JSON.stringify(tabs));
   drawTabs(path);
 }
+let movingTab = null;
+function saveTabs() { sessionStorage.setItem(TABS_KEY, JSON.stringify(tabs)); }
+function tabDrag(t, current) {
+  const side = (e, el) => (e.clientX - el.getBoundingClientRect().left < el.offsetWidth / 2 ? "before" : "after");
+  const unmark = () => document.querySelectorAll(".tab").forEach((x) => x.classList.remove("drop-before", "drop-after"));
+  return {
+    draggable: true,
+    ondragstart: (e) => { movingTab = t.path; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", t.path); e.currentTarget.classList.add("moving"); },
+    ondragend: (e) => { movingTab = null; e.currentTarget.classList.remove("moving"); unmark(); },
+    ondragover: (e) => {
+      if (!movingTab || movingTab === t.path) return;
+      e.preventDefault();
+      unmark();
+      e.currentTarget.classList.add(`drop-${side(e, e.currentTarget)}`);
+    },
+    ondragleave: (e) => e.currentTarget.classList.remove("drop-before", "drop-after"),
+    ondrop: (e) => {
+      e.preventDefault();
+      if (!movingTab || movingTab === t.path) return;
+      const moved = tabs.find((x) => x.path === movingTab);
+      tabs = tabs.filter((x) => x.path !== movingTab);
+      const at = tabs.findIndex((x) => x.path === t.path) + (side(e, e.currentTarget) === "after" ? 1 : 0);
+      tabs.splice(at, 0, moved);
+      saveTabs();
+      drawTabs(current);
+    },
+  };
+}
 function drawTabs(current) {
-  clear($("tabs"), tabs.map((t) => h("a.tab", { href: "#" + t.path, class: t.path === current ? "on" : "" },
+  clear($("tabs"), tabs.map((t) => h("a.tab", { href: "#" + t.path, class: t.path === current ? "on" : "", ...tabDrag(t, current) },
     t.title,
     t.path === "/" ? null : h("button", { type: "button", title: "Close", onclick: (e) => {
       e.preventDefault();
       tabs = tabs.filter((x) => x.path !== t.path);
-      sessionStorage.setItem(TABS_KEY, JSON.stringify(tabs));
+      saveTabs();
       if (t.path === current) go(tabs.length ? tabs[tabs.length - 1].path : "/"); else drawTabs(current);
     } }, "×"))));
 }
@@ -215,6 +243,51 @@ async function loadStatus() {
       live ? "Upstox feed live" : age === null ? "no live prices" : `last price ${ago(s.live_newest)}`);
   } catch { clear($("feed"), h("span.dot.bad"), "status unknown"); }
 }
+
+// ── resizable panels (sizes kept in this browser) ────────────────────────
+const LAYOUT_KEY = "qf.layout";
+const SIZES = {   // css variable, smallest, largest (px; dock largest is a share of the window)
+  splitLeft: { v: "--explorer-w", min: 140, max: () => 520, read: (e, box) => e.clientX - box.left },
+  splitRight: { v: "--agent-w", min: 240, max: () => 720, read: (e, box) => box.right - e.clientX },
+  splitDock: { v: "--dock-h", min: 50, max: () => window.innerHeight * 0.6,
+               read: (e) => $("dock").getBoundingClientRect().bottom - e.clientY - 34 },
+};
+const layout = JSON.parse(localStorage.getItem(LAYOUT_KEY) || "{}");
+function applyLayout() {
+  for (const { v } of Object.values(SIZES)) {
+    if (layout[v]) document.documentElement.style.setProperty(v, `${layout[v]}px`);
+    else document.documentElement.style.removeProperty(v);
+  }
+}
+for (const [id, size] of Object.entries(SIZES)) {
+  const bar = $(id);
+  bar.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    bar.setPointerCapture(e.pointerId);
+    bar.classList.add("dragging");
+    document.body.classList.add("resizing");
+    const box = document.querySelector(".body").getBoundingClientRect();
+    const move = (ev) => {
+      layout[size.v] = Math.round(Math.max(size.min, Math.min(size.max(), size.read(ev, box))));
+      applyLayout();
+    };
+    const stop = () => {
+      bar.classList.remove("dragging");
+      document.body.classList.remove("resizing");
+      bar.removeEventListener("pointermove", move);
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
+    };
+    bar.addEventListener("pointermove", move);
+    bar.addEventListener("pointerup", stop, { once: true });
+    bar.addEventListener("pointercancel", stop, { once: true });
+  });
+  bar.addEventListener("dblclick", () => {
+    delete layout[size.v];
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
+    applyLayout();
+  });
+}
+applyLayout();
 
 // ── start ─────────────────────────────────────────────────────────────────
 $("signOut").addEventListener("click", signOut);

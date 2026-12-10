@@ -29,9 +29,11 @@
 </header>
 <div class="body">
   <nav class="explorer" id="explorer" aria-label="Explorer"></nav>
+  <div class="split" id="splitLeft" role="separator" aria-orientation="vertical" title="Drag to resize · double-click to reset"></div>
   <main class="main">
     <div class="tabs" id="tabs"></div>
     <div class="page" id="page"></div>
+    <div class="split h" id="splitDock" role="separator" aria-orientation="horizontal" title="Drag to resize · double-click to reset"></div>
     <section class="dock" id="dock">
       <div class="dock-tabs" id="dockTabs">
         <button type="button" data-dock="audit" class="on">Audit log</button>
@@ -42,6 +44,7 @@
       <div class="dock-body" id="dockBody"></div>
     </section>
   </main>
+  <div class="split" id="splitRight" role="separator" aria-orientation="vertical" title="Drag to resize · double-click to reset"></div>
   <aside class="agent" id="agent">
     <div class="agent-head"><span>AGENT</span><span>reads only · cannot trade</span></div>
     <div class="agent-body" id="agentBody"></div>
