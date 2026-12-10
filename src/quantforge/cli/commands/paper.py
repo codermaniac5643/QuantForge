@@ -217,9 +217,27 @@ def update_cmd(skip_accounts: bool) -> None:
                  for f in sorted((nse.root(data_dir) / "daily").glob("*.parquet")))
     through = newest.date()
     click.echo(f"\ndata runs through {through}")
-    if skip_accounts:
-        return
+    try:
+        if not skip_accounts:
+            _advance_accounts(through)
+    finally:
+        _chart_data()
+
+
+def _chart_data() -> None:
+    """Last and never fatal: the chart page's data. A failure here leaves the accounts as they are."""
+    from quantforge.cli.commands.charts import build_charts
+
+    click.echo("\n== chart page data")
+    try:
+        build_charts(Path.cwd())
+    except Exception as error:      # noqa: BLE001 - charts are display only
+        click.echo(f"chart data NOT refreshed ({error}); run `quantforge charts build` later")
+
+
+def _advance_accounts(through: date) -> None:
     from quantforge.agent.policy import load_policy
+    from quantforge.backtesting.data.store import DatasetError
     from quantforge.agent.settings import load_settings
 
     defaults = load_policy(Path("config") / "agent_policy.json")[0].alert_defaults

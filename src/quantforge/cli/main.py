@@ -30,6 +30,8 @@ Usage:
     quantforge agent policy|call|approvals|approve|reject|audit   the agent's policy-gated tools
     quantforge prices login|status|lookup|run|show               live prices from Upstox (display only)
     quantforge backtest data fetch|import|list|check
+    quantforge charts build                                      chart prices and the Nifty 200 benchmark
+    quantforge serve [--port 8765]                               the local chart page (127.0.0.1 only)
 """
 
 import click
@@ -50,6 +52,7 @@ from quantforge.cli.commands.strategy_variant import variant_group
 from quantforge.cli.commands.agent import agent_group
 from quantforge.cli.commands.prices import prices_group
 from quantforge.cli.commands.backtest import backtest_group
+from quantforge.cli.commands.charts import charts_group, serve_cmd
 
 
 @click.group()
@@ -86,3 +89,5 @@ strategy_group.add_command(variant_group, name="variant")
 cli.add_command(backtest_group)
 cli.add_command(agent_group)
 cli.add_command(prices_group)
+cli.add_command(charts_group)
+cli.add_command(serve_cmd)

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>QuantForge charts</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="toolbar">
+  <button id="prevBtn" title="Previous symbol in the list (↑)">◀</button><button id="nextBtn" title="Next symbol in the list (↓)">▶</button>
+  <span id="searchBox"><input id="symbol" placeholder="Search a stock (symbol or name)…" autocomplete="off" spellcheck="false"><span id="mkt">NSE</span><div id="suggest" hidden></div></span>
+  <button id="starBtn" title="Add / remove this symbol in the selected watchlist">☆</button>
+  <span id="tfs"><button data-tf="D" class="on">D</button><button data-tf="W">W</button><button data-tf="M">M</button></span>
+  <span id="tradeCount"></span><span id="status"></span><span id="build"></span>
+</div>
+<div id="chips" hidden></div>
+<div id="toast" hidden></div>
+<div id="mid">
+<aside id="side">
+  <div id="sideBar"><select id="listSel"></select><button id="listNew" title="New list">+</button><button id="listRename" title="Rename list">✎</button><button id="listDel" title="Delete list">🗑</button></div>
+  <div id="listItems"></div>
+</aside>
+<div id="stage">
+  <div id="header"></div>
+  <div id="chartwrap">
+    <div id="legend"></div>
+    <div id="chart"></div>
+    <div id="tip" hidden></div>
+    <div class="loglabel" id="logp">LOG</div><div class="loglabel" id="logv">LOG</div>
+  </div>
+</div>
+</div>
+<div id="panel">
+  <div id="panelbar">
+    <b>Paper trades</b>
+    <select id="fStatus"><option value="">All</option><option value="open">Open</option><option value="closed">Closed</option></select>
+    <select id="fMonth"><option value="">All months</option></select>
+    <input id="fText" placeholder="search symbol / account" size="20"><label><input type="checkbox" id="fSymbol"> this symbol only</label>
+    <span id="totals"></span>
+    <button id="panelToggle" title="Collapse / expand">▾</button>
+  </div>
+  <div id="tradewrap"><table id="tradetable"><thead></thead><tbody></tbody></table><div id="tradeEmpty">No paper trades yet. Arrows and rows appear here after the paper accounts' first fills.</div></div>
+</div>
+<script src="vendor/lightweight-charts.standalone.production.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{
+    "folder": "charts",
+    "universe": {
+        "top_traded": 300,
+        "window_months": 6,
+        "review_months": [3, 6, 9, 12],
+        "include_fno": true
+    },
+    "row_group_rows": 20000,
+    "benchmark": {
+        "name": "Nifty 200",
+        "instrument_key": "NSE_INDEX|Nifty 200",
+        "start": "2005-01-01",
+        "years_per_request": 10,
+        "overlap_days": 15,
+        "overlap_tolerance": 0.01,
+        "url_template": "https://api.upstox.com/v3/historical-candle/{key}/days/1/{end}/{start}",
+        "timeout_seconds": 30,
+        "max_bytes": 20000000
+    },
+    "default_symbol": "RELIANCE"
+}

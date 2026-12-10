@@ -323,6 +323,18 @@ Display only: live prices never change a ledger ([LIVE_PRICES.md](docs/spec/LIVE
 
 </details>
 
+<details>
+<summary><b>📈 Chart page</b>: <code>quantforge serve</code>, <code>quantforge charts build</code></summary>
+
+A MarketSmith-style chart of any of about 1,250 NSE shares on the same adjusted prices the backtests use, with the Nifty 200 band and a relative-strength line ([CHARTS.md](docs/spec/CHARTS.md)). Read only, on 127.0.0.1 only.
+
+| Command | Does |
+|---|---|
+| `charts build` | Rebuild the chart prices and bring the Nifty 200 benchmark up to date (about a minute; `paper update` also does it) |
+| `serve` | Open the page at http://127.0.0.1:8765/charts/ (`--port`, `--no-browser`) |
+
+</details>
+
 Add `--help` to any command for its options.
 
 ## 🛡 How the backtest stays honest
@@ -362,7 +374,9 @@ docs/                   specs, plans, reviews
 | Changing stock lists: ranking strategies, half-yearly or quarterly reviews | ✅ Working |
 | Paper trading accounts and daily update | ✅ Working ([plan](docs/planning/PAPER_BOT_PLAN.md), [forward exam](docs/planning/FORWARD_EXAM.md)) |
 | Policy-gated agent runtime, audit log, approvals | ✅ Working |
-| Agent chat and daily note | ✅ Built, tested with a stand-in model; switched off until you add an OpenAI key |
+| Agent chat and daily note | ✅ Working (small model, daily spending cap) |
+| Live prices (Upstox websocket) | ✅ Working, display only |
+| Chart page | 🟨 Charts working; paper-trade arrows, print and export not yet built ([plan](docs/planning/CHART_APP_PLAN.md)) |
 | Short selling, futures | ⬜ Not built |
 
 **Reproducing the results above takes more than cloning.** Papers, extracted specs and price data are not in this repository. A contract only runs against its approved spec in your own database, and experiment files name data snapshots by download date. Downloaded data may also have been revised. Check NSE's and Upstox's terms before using their data.
@@ -380,6 +394,8 @@ docs/                   specs, plans, reviews
 | Indian stock data plan | [NSE_DATA_PLAN.md](docs/planning/NSE_DATA_PLAN.md) |
 | Paper bot plan and forward exam | [PAPER_BOT_PLAN.md](docs/planning/PAPER_BOT_PLAN.md), [FORWARD_EXAM.md](docs/planning/FORWARD_EXAM.md) |
 | Agent runtime: policy, audit, approvals | [AGENT_RUNTIME.md](docs/spec/AGENT_RUNTIME.md) |
+| Live prices | [LIVE_PRICES.md](docs/spec/LIVE_PRICES.md) |
+| Chart page | [CHARTS.md](docs/spec/CHARTS.md) |
 | Strategy spec format | [STRATEGY_SCHEMA.md](docs/spec/STRATEGY_SCHEMA.md) |
 | Strategy reviews | [docs/reviews/](docs/reviews/) |
 

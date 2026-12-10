@@ -1,0 +1,98 @@
+{
+ "bands": {
+  "benchmark": [
+   0.72,
+   0.96
+  ],
+  "rs": [
+   0.04,
+   0.3
+  ]
+ },
+ "benchmarkSmoothBars": 5,
+ "colors": {
+  "axis": "#222222",
+  "benchmark": "#9a9a9a",
+  "buy": "#00a651",
+  "down": "#d6249f",
+  "grid": "#cfcfcf",
+  "mutedText": "#555555",
+  "rs": "#1f3fd0",
+  "sell": "#e60000",
+  "up": "#2b3fd6",
+  "volumeAvg": "#e02020"
+ },
+ "movingAverages": [
+  {
+   "color": "#22c55e",
+   "kind": "SMA",
+   "period": 21
+  },
+  {
+   "color": "#e0309a",
+   "kind": "EMA",
+   "period": 26
+  },
+  {
+   "color": "#f08a00",
+   "kind": "SMA",
+   "period": 55
+  },
+  {
+   "color": "#c8a165",
+   "kind": "EMA",
+   "period": 61
+  },
+  {
+   "color": "#e02020",
+   "kind": "SMA",
+   "period": 100
+  }
+ ],
+ "paper": {
+  "a4Landscape": [
+   11.69,
+   8.27
+  ],
+  "screen": [
+   19.2,
+   9.0
+  ]
+ },
+ "priceMantissas": [
+  1,
+  1.2,
+  1.4,
+  1.6,
+  1.8,
+  2,
+  2.5,
+  3,
+  3.5,
+  4,
+  4.5,
+  5,
+  6,
+  7,
+  8,
+  9
+ ],
+ "sizes": {
+  "arrow": 8,
+  "benchLineWidth": 0.8,
+  "ohlcLineWidth": 1.0,
+  "ohlcTick": 0.4,
+  "rsLineWidth": 1.0,
+  "volumeBarWidth": 0.35
+ },
+ "volumeAvgDays": 50,
+ "volumeMantissas": [
+  1,
+  2,
+  5
+ ],
+ "yearBars": {
+  "crypto": 365,
+  "stock": 252
+ }
+}
