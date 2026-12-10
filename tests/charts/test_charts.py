@@ -186,7 +186,7 @@ def test_routes_serve_the_page_and_the_data(client):
     page = client.get("/charts/")
     assert page.status_code == 200 and "app.js?v=" in page.text
     assert page.headers["cache-control"] == "no-store" and page.headers["x-content-type-options"] == "nosniff"
-    assert client.get("/", follow_redirects=False).headers["location"] == "/charts/"
+    assert client.get("/", follow_redirects=False).headers["location"] == "/app/"
     b = client.get("/api/charts/bars/B?tf=D").json()
     assert b["symbol"] == "B" and b["name"] == "B LTD" and b["benchmark"] is None
     assert client.get("/api/charts/trades").json() == []

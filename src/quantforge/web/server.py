@@ -48,7 +48,8 @@ def create_sources(root: Path, accounts_dir: Path | None = None):
 
 def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings | None = None,
                accounts_dir: Path | None = None, outputs_dir: Path | None = None,
-               auth: AuthService | None = None, extra_hosts: set[str] = frozenset()) -> FastAPI:
+               auth: AuthService | None = None, extra_hosts: set[str] = frozenset(),
+               backend=None) -> FastAPI:
     settings = settings or load_chart_settings(root / "config")
     data_dir = data_dir or root / "market_data"
     accounts_dir = accounts_dir or _accounts_dir(root)
@@ -64,6 +65,10 @@ def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings
     # Added first, so it runs after no_cache below (the last middleware added runs first): every
     # response, refusals included, still gets the no-store and nosniff headers.
     web_auth.install(app, auth or build_service(root), root / "web" / "signin", extra_hosts)
+
+    from quantforge.web import api as web_api
+
+    web_api.install(app, backend or web_api.default_backend(root, accounts_dir))
 
     @app.middleware("http")
     async def no_cache(request: Request, call_next):
@@ -212,7 +217,7 @@ def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings
 
     @app.get("/", include_in_schema=False)
     def home() -> RedirectResponse:
-        return RedirectResponse("/charts/", status_code=303)
+        return RedirectResponse("/app/", status_code=303)
 
     @app.get("/charts/", include_in_schema=False)
     def charts_page() -> HTMLResponse:
@@ -224,4 +229,5 @@ def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings
         return HTMLResponse(html)
 
     app.mount("/charts", StaticFiles(directory=web_dir), name="charts")
+    app.mount("/app", StaticFiles(directory=root / "web" / "app", html=True), name="app")
     return app

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import click
 
-from quantforge.backtesting import paper, ranking
+from quantforge.backtesting import paper, paper_review, ranking
 from quantforge.backtesting.contract import load_contract
 from quantforge.backtesting.costs import load_cost_profile
 from quantforge.backtesting.experiment import load_backtest_paths
@@ -247,7 +247,14 @@ def _advance_accounts(through: date) -> None:
         if held.frozen:
             click.echo(f"{account.account_id}: FROZEN, not advanced ({held.frozen_reason or 'no reason given'})")
             continue
-        done = paper.load_ledger(folder)["through"]
+        ledger = paper.load_ledger(folder)
+        done = ledger["through"]
+        waiting = paper_review.pending(folder, ledger)
+        if waiting:
+            click.echo(f"{account.account_id}: WAITING for your decision on the review list of {waiting['decided']} "
+                       f"({len(waiting['orders'])} orders): open the Review page or run "
+                       f"`quantforge backtest paper review show {account.account_id}`. Not advanced.")
+            continue
         if done and date.fromisoformat(done) >= through:
             click.echo(f"{account.account_id}: already through {done}")
             continue
@@ -324,3 +331,70 @@ def status_cmd(account_id: str) -> None:
         _show(account, paper.load_ledger(folder))
     except ValueError as e:
         raise click.ClickException(str(e)) from e
+
+
+# ── Review-day gate ──────────────────────────────────────────────────────────
+
+@paper_group.group("review")
+def review_group() -> None:
+    """The review-day list each account waits on: show it, approve it or reject it."""
+
+
+@review_group.command("show")
+@click.argument("account_id")
+def review_show_cmd(account_id: str) -> None:
+    """The waiting list of one account: sell, trim, buy, add or keep, with values."""
+    folder, _ = paper.load_account(_accounts_dir(), account_id)
+    ledger = paper.load_ledger(folder)
+    waiting = paper_review.pending(folder, ledger)
+    if not waiting:
+        last = paper_review.decisions(folder)
+        click.echo("nothing waits for a decision" + (f"; last: {last[-1]['decided']} {last[-1]['decision']}"
+                                                     if last else ""))
+        return
+    known = _calendar()
+    click.echo(f"{account_id} (SIMULATED): review of {waiting['decided']}, fills at the open of "
+               f"{paper_review.fill_day(waiting['decided'], known)}; decide before "
+               f"{paper_review.deadline(waiting['decided'], known):%Y-%m-%d %H:%M} IST")
+    for o in waiting["orders"]:
+        click.echo(f"  {o['action']:<5} {o['asset']:<14} now ₹{o['held_value']:>12,.0f} -> ₹{o['target_value']:>12,.0f}")
+
+
+def _decide(account_id: str, decision: str, by: str, note: str) -> dict:
+    folder, _ = paper.load_account(_accounts_dir(), account_id)
+    ledger = paper.load_ledger(folder)
+    waiting = paper_review.pending(folder, ledger)
+    if not waiting:
+        raise click.ClickException("nothing waits for a decision")
+    if decision == "rejected":
+        from quantforge.cli.commands.agent import _runtime
+
+        result = _runtime().call("owner", by, "freeze_account",
+                                 {"account": account_id, "reason": f"review of {waiting['decided']} rejected: {note}"[:300]})
+        if result.outcome != "executed":
+            raise click.ClickException(f"the account could not be frozen ({result.outcome}: {result.reason}); "
+                                       "nothing was recorded")
+    try:
+        return paper_review.decide(folder, ledger, waiting["decided"], decision, by, note, _calendar())
+    except paper_review.ReviewError as error:
+        raise click.ClickException(str(error)) from error
+
+
+@review_group.command("approve")
+@click.argument("account_id")
+@click.option("--by", required=True, help="Your name (recorded with the decision).")
+@click.option("--note", default="", help="Optional note.")
+def review_approve_cmd(account_id: str, by: str, note: str) -> None:
+    """Approve the waiting list: the next `paper update` records its fills."""
+    entry = _decide(account_id, "approved", by, note)
+    click.echo(f"approved the review of {entry['decided']}" + (" (LATE: after the fill day's open)" if entry["late"] else ""))
+
+
+@review_group.command("reject")
+@click.argument("account_id")
+@click.option("--by", required=True, help="Your name (recorded with the decision).")
+@click.option("--note", required=True, help="Why the list is rejected.")
+def review_reject_cmd(account_id: str, by: str, note: str) -> None:
+    """Reject the waiting list: the account is frozen and not advanced."""
+    entry = _decide(account_id, "rejected", by, note)
+    click.echo(f"rejected the review of {entry['decided']}; {account_id} is frozen")

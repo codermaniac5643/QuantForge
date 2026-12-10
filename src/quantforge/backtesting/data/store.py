@@ -113,5 +113,7 @@ def load_dataset(data_dir: Path, dataset_id: str) -> Dataset:
 
 
 def list_datasets(data_dir: Path) -> list[Manifest]:
+    """Every data set: a folder with both manifest.json and data.parquet. Other folders under data_dir
+    with a manifest of their own (the chart store, market_data/charts/) are not data sets."""
     return [Manifest.model_validate_json(p.read_text(encoding="utf-8"))
-            for p in sorted(data_dir.glob("*/manifest.json"))]
+            for p in sorted(data_dir.glob("*/manifest.json")) if (p.parent / "data.parquet").is_file()]

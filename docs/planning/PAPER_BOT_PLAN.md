@@ -160,7 +160,7 @@ Accepted as suggested:
 | Capital | ₹25 lakh simulated for the mix |
 | Where it runs | This Mac for now |
 | Fill price | **The next trading day's open**, not the review day's close. Built (below) |
-| Review days | The bot proposes the new list and waits for the owner's approval, with a reminder |
+| Review days | The bot proposes the new list and waits for the owner's approval, with a reminder. Built 2026-12-10 (the gate; the reminder is the page's badge and the agent panel) |
 | Chat changes | The three tiers; lowering risk applies on confirm, raising it waits for the next review day and needs a written reason |
 | Comparison accounts | Momentum alone and low volatility alone are accounts. The plain Nifty 200 holding is a benchmark line from NSE's total-return index, not an account, because the index cannot be bought in the simulator |
 | Forward exam | Written down before the account starts: Nifty 200 with dividends, the same four marks, checkpoints at 6 and 12 months |
@@ -247,6 +247,5 @@ Nothing to run. Do not run the update on the evening: the day's files are not ye
 
 ### Known gaps, stated plainly
 
-- **The review-day approval is not built as a gate.** The decision table says the bot proposes the list and waits for the owner. What exists is the freeze above: the review is recorded, the orders wait one run, and freezing an account stops them. The approvals table covers the agent's own tool calls, not review lists.
-- **The waiting orders' names are not printed**, only their count; the names appear as fills a run later. A printed list of the proposed names would let the owner decide before the fills.
-- Neither is needed for a correct first review; both belong in the frontend design.
+- ~~The review-day approval is not built as a gate.~~ **Built 2026-12-10** ([WEB_APP.md](../spec/WEB_APP.md)): `paper update` does not advance an account whose list waits; you approve or reject it on the Review day page or with `quantforge backtest paper review`.
+- ~~The waiting orders' names are not printed.~~ **Built 2026-12-10:** the Review day page and `paper review show` list every share with sell, trim, buy, add or keep and the target value.

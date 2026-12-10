@@ -96,9 +96,14 @@ class RankingSource:
         before = waiting.values[waiting.values.index < values.index[0]]
         notes = [f"{e.date.date()} {e.asset}: {e.event}"
                  for e in result.events.itertuples() if e.date == values.index[-1]]
+        orders, decided = [], None
         if result.waiting:
             notes.append(f"{len(result.waiting)} orders wait for the next trading day's open")
-        return Snapshot(result.trades, pd.concat([before, values]), result.open_positions, notes)
+            orders = [{"asset": asset, "target_value": round(float(value), 2)}
+                      for asset, value in sorted(result.waiting.items())]
+            decided = str(max(targets).date())
+        return Snapshot(result.trades, pd.concat([before, values]), result.open_positions, notes,
+                        waiting=orders, decided=decided)
 
     def __call__(self, through: date) -> Snapshot:
         """Only what was known on the day."""

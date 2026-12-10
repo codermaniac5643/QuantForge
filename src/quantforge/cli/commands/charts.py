@@ -118,7 +118,7 @@ def serve_cmd(port: int, no_browser: bool, accounts_dir: Path | None) -> None:
         raise click.ClickException(f"database error ({type(error).__name__}); "
                                    "is migration 006 applied? run: alembic upgrade head") from error
     app = create_app(Path.cwd(), accounts_dir=accounts_dir.resolve() if accounts_dir else None, auth=auth)
-    url = f"http://{HOST}:{port}/charts/"   # sends you to /signin/ first when not signed in
+    url = f"http://{HOST}:{port}/app/"   # sends you to /signin/ first when not signed in
     click.echo(f"serving {url}  (Ctrl+C to stop)")
     if not no_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuantForge</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="app.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="logo" href="#/"><span class="ring"></span>QUANTFORGE</a>
+  <nav class="sections" id="sections">
+    <a href="#/" data-section="pipeline">Pipeline</a>
+    <a href="#/papers" data-section="papers">Papers</a>
+    <a href="#/backtests" data-section="backtests">Backtests</a>
+    <a href="#/accounts" data-section="accounts">Paper trading</a>
+    <a href="#/reviews" data-section="reviews">Review day <span class="count" id="reviewCount" hidden></span></a>
+    <a href="#/audit" data-section="audit">Audit log</a>
+    <a href="#/system" data-section="system">System</a>
+    <a href="/charts/" target="_blank" rel="noopener">Charts ↗</a>
+  </nav>
+  <span class="simulated"><span class="dot warn"></span>SIMULATED MONEY</span>
+  <span class="feed" id="feed"><span class="dot"></span>feed …</span>
+  <span class="who" id="who"></span>
+  <button class="btn ghost small" id="signOut" type="button">Sign out</button>
+</header>
+<div class="body">
+  <nav class="explorer" id="explorer" aria-label="Explorer"></nav>
+  <main class="main">
+    <div class="tabs" id="tabs"></div>
+    <div class="page" id="page"></div>
+    <section class="dock" id="dock">
+      <div class="dock-tabs" id="dockTabs">
+        <button type="button" data-dock="audit" class="on">Audit log</button>
+        <button type="button" data-dock="console">Console</button>
+        <button type="button" data-dock="trades">Trades</button>
+        <button type="button" class="dock-toggle" id="dockToggle" title="Hide or show">▾</button>
+      </div>
+      <div class="dock-body" id="dockBody"></div>
+    </section>
+  </main>
+  <aside class="agent" id="agent">
+    <div class="agent-head"><span>AGENT</span><span>reads only · cannot trade</span></div>
+    <div class="agent-body" id="agentBody"></div>
+    <form class="agent-ask" id="askForm">
+      <label>ASK THE AGENT <span class="muted" id="spend"></span>
+        <input id="askInput" type="text" maxlength="4000" placeholder="Is anything waiting for me?" autocomplete="off">
+      </label>
+    </form>
+  </aside>
+</div>
+</body>
+</html>

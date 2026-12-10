@@ -15,7 +15,7 @@ Every page and API of `quantforge serve` needs a sign-in, apart from the sign-in
 ```bash
 alembic upgrade head                 # once: adds migration 006 (users, sessions, sign-in events)
 quantforge auth add-user <name>      # asks for the password twice (at least 12 characters)
-quantforge serve                     # http://127.0.0.1:8765/ sends you to /signin/
+quantforge serve                     # http://127.0.0.1:8765/ sends you to /signin/, then the app at /app/
 ```
 
 There is no sign-up page. Users are made only from the command line, and passwords are only ever typed at a hidden prompt, never passed as arguments, so they never land in the shell history.

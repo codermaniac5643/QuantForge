@@ -15,7 +15,7 @@ from quantforge.backtesting.data.checks import Thresholds, check_against_contrac
 from quantforge.backtesting.data.prepare import align, forward_fill, month_end, price_index
 from quantforge.backtesting.data.sources import download, fetch, parse_french_table
 from quantforge.backtesting.data.store import (
-    DatasetError, DatasetInfo, load_dataset, write_dataset,
+    DatasetError, DatasetInfo, list_datasets, load_dataset, write_dataset,
 )
 
 REPO = Path(__file__).resolve().parents[2]
@@ -75,6 +75,13 @@ def test_snapshot_round_trip_is_never_overwritten_or_silently_changed(tmp_path):
         load_dataset(tmp_path, "d1")
     with pytest.raises(DatasetError, match="not in"):
         load_dataset(tmp_path, "nope")
+
+
+def test_list_skips_folders_that_are_not_data_sets(tmp_path):
+    stored(tmp_path, frame([0.01, 0.02]))
+    (tmp_path / "charts").mkdir()                       # the chart store keeps its own manifest.json
+    (tmp_path / "charts" / "manifest.json").write_text('{"built_at": "x", "through": "2026-12-04"}')
+    assert [m.dataset_id for m in list_datasets(tmp_path)] == ["d1"]
 
 
 @pytest.mark.parametrize("bad", [{"adjustment": None}, {"kind": "rate"},

@@ -10,7 +10,7 @@ A MarketSmith-style daily, weekly and monthly chart for NSE shares, ported from 
 
 ```bash
 quantforge charts build      # about a minute; also the last step of `quantforge backtest paper update`
-quantforge serve             # http://127.0.0.1:8765/charts/   (--port, --no-browser)
+quantforge serve             # http://127.0.0.1:8765/ opens the app; the charts are at /charts/   (--port, --no-browser)
 quantforge serve --accounts-dir paper_accounts/_replays     # look at the rehearsal ledgers instead
 quantforge charts export     # printable charts of every traded share into outputs/charts
                              # (--scope open, --tf W, --fmt pdf, --size screen, --months-before 6)

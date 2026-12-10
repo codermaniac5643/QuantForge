@@ -61,6 +61,9 @@ class Snapshot:
     values: pd.DataFrame               # indexed by date: equity, cash, costs
     holdings: pd.DataFrame             # asset, units, price, value
     notes: list[str] = field(default_factory=list)
+    # Orders decided at a review and not filled yet: [{"asset", "target_value"}], target 0 = sell all.
+    waiting: list[dict] = field(default_factory=list)
+    decided: str | None = None         # the review day those orders were decided on
 
 
 Source = Callable[[date], Snapshot]
@@ -156,6 +159,8 @@ def advance(folder: Path, source: Source, through: date, now: datetime | None = 
         "values": ledger["values"] + added["values"],
         "holdings": current["holdings"],
         "notes": snapshot.notes,
+        # Replaced on every run, like holdings: what the owner approves or rejects on the Review page.
+        "waiting": {"decided": snapshot.decided, "orders": snapshot.waiting} if snapshot.waiting else None,
     }
     _write_atomic(folder / "ledger.json", json.dumps(updated, indent=1).encode("utf-8"))
     return added
