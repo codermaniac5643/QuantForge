@@ -2,7 +2,8 @@
 """
 QuantForge's local web service. Binds to 127.0.0.1 only (see `quantforge serve`); there is
 no login, so it must never listen on another address. Read only, apart from your own chart
-watchlists: nothing here changes a ledger, an account or a strategy.
+watchlists and the chart files you export into outputs/charts: nothing here changes a
+ledger, an account or a strategy.
 
     /charts/                 the chart page (white MarketSmith design)
     /api/charts/...          its data
@@ -14,18 +15,40 @@ import json
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from quantforge.charts import benchmark, indicators, series, store, watchlists
+from quantforge.charts import benchmark, export, indicators, series, store, trades, watchlists
 from quantforge.charts.settings import ChartSettings, load_chart_settings
 
-BUILD = "charts-m2"
+BUILD = "charts-m4"
 
 
-def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings | None = None) -> FastAPI:
+def _accounts_dir(root: Path) -> Path:
+    folder = Path(json.loads((root / "config" / "backtest.json").read_text(encoding="utf-8"))["paper"]["accounts_dir"])
+    return folder if folder.is_absolute() else root / folder
+
+
+def create_sources(root: Path, accounts_dir: Path | None = None):
+    """What the CLI export needs, without starting a server."""
+    from quantforge.charts import export
+
+    settings = load_chart_settings(root / "config")
+    data_dir = root / "market_data"
+    bars_store = store.ChartStore(data_dir, settings)
+    frame = benchmark.load(data_dir, settings)
+    return export.Sources(bars=bars_store.bars, benchmark=frame["close"] if frame is not None else None,
+                          benchmark_name=settings.benchmark.name,
+                          trades=trades.build_all(accounts_dir or _accounts_dir(root), bars_store.bars),
+                          known=set(bars_store.symbols()))
+
+
+def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings | None = None,
+               accounts_dir: Path | None = None, outputs_dir: Path | None = None) -> FastAPI:
     settings = settings or load_chart_settings(root / "config")
     data_dir = data_dir or root / "market_data"
+    accounts_dir = accounts_dir or _accounts_dir(root)
+    outputs_dir = outputs_dir or root / "outputs" / "charts"
     web_dir = root / "web" / "charts"
     bars_store = store.ChartStore(data_dir, settings)
     watch_file = store.folder(data_dir, settings) / "watchlists.json"
@@ -106,10 +129,71 @@ def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings
         except ValueError as error:
             raise HTTPException(400, str(error)) from None
 
+    def all_trades() -> list[dict]:
+        """Rebuilt only when a ledger or the chart bars change."""
+        key = (trades.stamp(accounts_dir), bars_store.manifest().get("built_at"))
+        if cache.get("trades_key") != key:
+            cache["trades"], cache["trades_key"] = trades.build_all(accounts_dir, bars_store.bars), key
+        return cache["trades"]
+
     @app.get("/api/charts/trades")
-    def trades() -> list[dict]:
-        """Paper fills as trades: milestone 3. Until then, none."""
-        return []
+    def list_trades(account: str | None = None, symbol: str | None = None,
+                    status: str | None = Query(None, pattern="^(open|closed)$")) -> list[dict]:
+        return [t for t in all_trades() if (not account or t["account"] == account)
+                and (not symbol or t["ticker"] == symbol)
+                and (not status or (status == "open") == t["is_open"])]
+
+    @app.get("/api/charts/accounts")
+    def accounts() -> dict:
+        """Each account's starting and final capital, and the shares it holds now."""
+        return {"accounts": trades.summaries(accounts_dir), "held": trades.held_now(accounts_dir)}
+
+    def sources() -> export.Sources:
+        return export.Sources(bars=bars_store.bars, benchmark=bench_close(), benchmark_name=settings.benchmark.name,
+                              trades=all_trades(), known=set(known()))
+
+    @app.get("/api/charts/export/{symbol}")
+    def export_one(symbol: str, tf: str = Query("D", pattern="^[DWM]$"),
+                   fmt: str = Query("pdf", pattern="^(pdf|jpg|png)$"), size: str = "a4",
+                   start: str | None = None, end: str | None = None, trades_on: bool = True,
+                   download: bool = False) -> Response:
+        """The printable render (A4 landscape by default) of one share, with its paper-trade arrows."""
+        check(symbol)
+        try:
+            data = export.render(sources(), symbol, tf=tf, start=start, end=end, size=size, fmt=fmt,
+                                 with_trades=trades_on)
+        except (ValueError, LookupError) as error:
+            raise HTTPException(400, str(error)) from None
+        disposition = "attachment" if download else "inline"
+        return Response(data, media_type=export.FORMATS[fmt], headers={
+            "Content-Disposition": f'{disposition}; filename="{export.filename(symbol, tf, fmt)}"'})
+
+    @app.post("/api/charts/export/bulk")
+    async def export_bulk(request: Request, save: bool = False) -> Response:
+        """Body: {symbols:[...], tf, fmt, size, window: trade|recent, months_before, combine_pdf}.
+        A ZIP (or one combined PDF) to download; with ?save=true, files go into outputs/charts instead."""
+        try:
+            body = json.loads(await request.body())
+            if not isinstance(body, dict):
+                raise ValueError("expected a JSON object")
+            symbols = body.get("symbols")
+            if not isinstance(symbols, list):
+                raise ValueError("symbols must be a list")
+            options = dict(tf=str(body.get("tf", "D")), size=str(body.get("size", "a4")),
+                           fmt=str(body.get("fmt", "jpg")),
+                           window="trade" if body.get("window") == "trade" else "recent",
+                           months_before=max(0, min(int(body.get("months_before", 9)), 120)),
+                           combine_pdf=bool(body.get("combine_pdf")))
+            data, name, mime, report = export.bulk(sources(), [str(s).upper() for s in symbols], **options)
+        except (ValueError, LookupError, TypeError) as error:
+            raise HTTPException(400, str(error)) from None
+        if save:
+            written = export.save_bulk(data, name, outputs_dir)
+            return Response(json.dumps({"folder": str(outputs_dir), "files": written, **report}),
+                            media_type="application/json")
+        return Response(data, media_type=mime, headers={
+            "Content-Disposition": f'attachment; filename="{name}"',
+            "X-Export-Report": json.dumps({"saved": len(report["saved"]), "failed": report["failed"][:10]})})
 
     @app.get("/", include_in_schema=False)
     def home() -> RedirectResponse:

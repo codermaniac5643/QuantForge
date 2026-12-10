@@ -27,6 +27,8 @@ dependencies = [
     "websockets>=13",
     "fastapi>=0.110",
     "uvicorn>=0.29",
+    "matplotlib>=3.8",
+    "mplfinance>=0.12.10b0",
 ]
 
 [project.scripts]

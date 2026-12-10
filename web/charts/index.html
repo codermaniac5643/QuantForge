@@ -12,6 +12,7 @@
   <span id="searchBox"><input id="symbol" placeholder="Search a stock (symbol or name)…" autocomplete="off" spellcheck="false"><span id="mkt">NSE</span><div id="suggest" hidden></div></span>
   <button id="starBtn" title="Add / remove this symbol in the selected watchlist">☆</button>
   <span id="tfs"><button data-tf="D" class="on">D</button><button data-tf="W">W</button><button data-tf="M">M</button></span>
+  <span id="tfs2"><button id="printBtn" title="Open the printable A4 PDF of this chart (current window)">Print A4</button><button id="exportBtn" title="Export: PDF / JPG / PNG, one chart or many shares at once">Export…</button></span>
   <span id="tradeCount"></span><span id="status"></span><span id="build"></span>
 </div>
 <div id="chips" hidden></div>
@@ -35,13 +36,39 @@
   <div id="panelbar">
     <b>Paper trades</b>
     <select id="fStatus"><option value="">All</option><option value="open">Open</option><option value="closed">Closed</option></select>
+    <select id="fAccount"><option value="">All accounts</option></select>
     <select id="fMonth"><option value="">All months</option></select>
     <input id="fText" placeholder="search symbol / account" size="20"><label><input type="checkbox" id="fSymbol"> this symbol only</label>
-    <span id="totals"></span>
+    <span id="totals"></span><span id="capital"></span>
     <button id="panelToggle" title="Collapse / expand">▾</button>
   </div>
   <div id="tradewrap"><table id="tradetable"><thead></thead><tbody></tbody></table><div id="tradeEmpty">No paper trades yet. Arrows and rows appear here after the paper accounts' first fills.</div></div>
 </div>
+<div id="exportOverlay" hidden><div id="exportDlg">
+  <h3>Export charts</h3>
+  <div class="row"><span class="k">Format</span>
+    <label><input type="radio" name="xfmt" value="pdf" checked> PDF</label><label><input type="radio" name="xfmt" value="jpg"> JPG</label><label><input type="radio" name="xfmt" value="png"> PNG</label></div>
+  <div class="row"><span class="k">Page size</span>
+    <label><input type="radio" name="xsize" value="a4" checked> A4 landscape (print)</label><label><input type="radio" name="xsize" value="screen"> Wide screen</label></div>
+  <div class="row"><span class="k">Timeframe</span>
+    <label><input type="radio" name="xtf" value="D"> Daily</label><label><input type="radio" name="xtf" value="W"> Weekly</label><label><input type="radio" name="xtf" value="M"> Monthly</label></div>
+  <div class="row"><span class="k">What</span>
+    <label><input type="radio" name="xwhat" value="one" checked> This chart (<span id="xCur"></span>, visible window)</label>
+    <label><input type="radio" name="xwhat" value="many"> Several shares</label></div>
+  <div id="xMany" hidden>
+    <div class="row"><span class="k">Pick</span>
+      <button data-pre="traded">Traded</button><button data-pre="open">Open positions</button><button data-pre="list">Selected list</button><button data-pre="all">All shown</button><button data-pre="none">None</button>
+      <input id="xFilter" placeholder="filter" size="10"><span id="xCount"></span></div>
+    <div id="xList"></div>
+    <div class="row"><span class="k">Window</span>
+      <select id="xWindow"><option value="trade">from N months before the first trade</option><option value="recent">recent bars</option></select>
+      <span id="xMonthsWrap"><input id="xMonths" type="number" min="0" max="120" value="9" style="width:52px"> months</span></div>
+    <div class="row" id="xCombineRow"><label><input type="checkbox" id="xCombine"> one combined PDF (one page per share, print in one go)</label></div>
+  </div>
+  <div class="row"><span class="k">Output</span>
+    <label><input type="radio" name="xout" value="download" checked> Download</label><label><input type="radio" name="xout" value="save"> Save to the project's outputs/charts folder</label></div>
+  <div class="dlgbtns"><button id="xGo" class="primary">Export</button><button id="xClose">Close</button><span id="xMsg"></span></div>
+</div></div>
 <script src="vendor/lightweight-charts.standalone.production.js"></script>
 <script src="app.js"></script>
 </body>

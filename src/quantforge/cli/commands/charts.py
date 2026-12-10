@@ -1,6 +1,7 @@
 # src/quantforge/cli/commands/charts.py
 """
 quantforge charts build     the chart store and the Nifty 200 benchmark
+quantforge charts export    printable charts of the traded shares, into outputs/charts
 quantforge serve            the local web page (127.0.0.1 only)
 
 Read only: nothing here changes a ledger, an account or a strategy.
@@ -64,17 +65,47 @@ def build_cmd() -> None:
         raise click.ClickException(str(error)) from error
 
 
+@charts_group.command("export")
+@click.option("--scope", type=click.Choice(["traded", "open"]), default="traded", show_default=True,
+              help="Every share the accounts traded, or only open positions.")
+@click.option("--tf", type=click.Choice(["D", "W", "M"]), default="D", show_default=True)
+@click.option("--fmt", type=click.Choice(["jpg", "png", "pdf"]), default="jpg", show_default=True)
+@click.option("--size", default="a4", show_default=True, help="a4, screen, or WxH inches.")
+@click.option("--months-before", default=9, show_default=True, type=click.IntRange(0, 120),
+              help="Start the chart this many months before the share's first trade.")
+@click.option("--accounts-dir", type=click.Path(file_okay=False, path_type=Path), default=None,
+              help="Ledgers to read (default: the paper accounts).")
+def export_cmd(scope: str, tf: str, fmt: str, size: str, months_before: int, accounts_dir: Path | None) -> None:
+    """Save the printable chart of every traded share (with its arrows) into outputs/charts."""
+    from quantforge.charts import export
+    from quantforge.web.server import create_sources
+
+    root = Path.cwd()
+    try:
+        export.parse_size(size)
+        report = export.batch(create_sources(root, accounts_dir=accounts_dir), root / "outputs" / "charts",
+                              scope=scope, tf=tf, size=size, fmt=fmt, months_before=months_before,
+                              progress=click.echo)
+    except (ValueError, OSError) as error:
+        raise click.ClickException(str(error)) from error
+    click.echo(f"{len(report['saved'])} saved, {len(report['failed'])} failed -> {report['folder']}")
+    if not report["saved"] and not report["failed"]:
+        click.echo("no paper trades yet: nothing to export")
+
+
 @click.command("serve")
 @click.option("--port", default=8765, show_default=True, type=click.IntRange(1024, 65535),
               help="Port on 127.0.0.1 (8000 is left for the Upstox login).")
 @click.option("--no-browser", is_flag=True, help="Do not open the page.")
-def serve_cmd(port: int, no_browser: bool) -> None:
+@click.option("--accounts-dir", type=click.Path(exists=True, file_okay=False, path_type=Path), default=None,
+              help="Ledgers to show (default: the paper accounts), e.g. paper_accounts/_replays for rehearsals.")
+def serve_cmd(port: int, no_browser: bool, accounts_dir: Path | None) -> None:
     """Open the local web page: charts of every share, with the paper accounts' trades."""
     import uvicorn
 
     from quantforge.web.server import create_app
 
-    app = create_app(Path.cwd())
+    app = create_app(Path.cwd(), accounts_dir=accounts_dir.resolve() if accounts_dir else None)
     url = f"http://{HOST}:{port}/charts/"
     click.echo(f"serving {url}  (Ctrl+C to stop)")
     if not no_browser:

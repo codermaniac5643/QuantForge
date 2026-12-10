@@ -207,7 +207,8 @@ function placeMarkers() {
     for (const m of tr.markers) {
       if (m.hidden) continue;
       const idx = barIndexFor(m.date);
-      if (idx >= 0) MARKERS.push({ idx, side: m.side, qty: m.qty, price: m.price, tradeId: tr.id, fut: tr.is_fut });
+      if (idx >= 0 && (!$("fAccount").value || tr.account === $("fAccount").value))
+        MARKERS.push({ idx, side: m.side, qty: m.qty, price: m.price, tradeId: tr.id, account: tr.account, reason: m.reason });
     }
   S.bars && S.bars.applyOptions({});   // repaint
 }
@@ -285,7 +286,7 @@ function onCrosshair(p) {
   const prev = i > 0 ? P.close[i - 1] : P.open[i], chg = P.close[i] - prev;
   const col = P.open[i] < P.close[i] ? D.colors.up : D.colors.down;
   const f = (v) => v === null ? "–" : priceText(v);
-  const legs = MARKERS.filter((m) => m.idx === i).map((m) => `<div style="color:${m.side === 'buy' ? D.colors.buy : D.colors.sell}"><b>${m.side.toUpperCase()}</b> ${num(m.qty, 6)} @ ${priceText(m.price)}${m.fut ? ' (FUT)' : ''}</div>`).join("");
+  const legs = MARKERS.filter((m) => m.idx === i).map((m) => `<div style="color:${m.side === 'buy' ? D.colors.buy : D.colors.sell}"><b>${m.side.toUpperCase()}</b> ${num(m.qty, 6)} @ ${priceText(m.price)} <small>${esc(m.account || "")}${m.reason ? " · " + esc(m.reason) : ""}</small></div>`).join("");
   const rows = D.movingAverages.map((m) => {
     const v = P.ma[m.kind + m.period][i];
     return `<div style="color:${m.color}">${m.kind} ${m.period}: <b>${f(v)}</b>${v ? ` (${((P.close[i] / v - 1) * 100).toFixed(1)}%)` : ""}</div>`;
@@ -398,10 +399,15 @@ const TRADED = "Traded (paper)";
 // The server stores plain symbols; the page works with {market, symbol} items.
 const toObjects = (w) => ({ lists: Object.fromEntries(Object.entries((w && w.lists) || {}).map(([k, v]) => [k, v.map((s) => ({ market: "stocks", symbol: s }))])) });
 let WL = { lists: {} }, listName = localStorage.getItem("chart.list") || TRADED;
+let ACCOUNTS = { accounts: [], held: {} };          // /api/charts/accounts
+const HELD = "Held now: ";
+const autoNames = () => [TRADED, ...Object.keys(ACCOUNTS.held).sort().map((a) => HELD + a)];
+const isAuto = (n) => n === TRADED || n.startsWith(HELD);
+const heldItems = (account) => (ACCOUNTS.held[account] || []).map((s) => ({ market: "stocks", symbol: s, open: true }));
 
 async function loadWatchlists() {
   try { WL = toObjects(await api("/api/charts/watchlists")); } catch (e) { WL = { lists: { "My list": [] } }; }
-  if (listName !== TRADED && !WL.lists[listName]) listName = TRADED;
+  if (!isAuto(listName) && !WL.lists[listName]) listName = TRADED;
   renderSide();
 }
 async function saveWatchlists() {
@@ -415,18 +421,19 @@ function tradedItems() {
   for (const t of TRADES) if (t.ticker) { const k = t.market + "|" + t.ticker; seen.set(k, { market: t.market, symbol: t.ticker, open: (seen.get(k)?.open) || t.is_open }); }
   return [...seen.values()].sort((a, b) => a.symbol.localeCompare(b.symbol));
 }
-const currentItems = () => (listName === TRADED ? tradedItems() : WL.lists[listName] || []);
-const inList = () => listName !== TRADED && currentItems().some((i) => i.market === state.market && i.symbol === state.symbol);
+const currentItems = () => (listName === TRADED ? tradedItems() : listName.startsWith(HELD) ? heldItems(listName.slice(HELD.length)) : WL.lists[listName] || []);
+const inList = () => !isAuto(listName) && currentItems().some((i) => i.market === state.market && i.symbol === state.symbol);
 
 function renderSide() {
   const sel = $("listSel");
-  sel.innerHTML = [TRADED, ...Object.keys(WL.lists)].map((n) => `<option ${n === listName ? "selected" : ""}>${esc(n)}</option>`).join("");
-  const auto = listName === TRADED;
+  if (isAuto(listName) && !autoNames().includes(listName)) listName = TRADED;
+  sel.innerHTML = [...autoNames(), ...Object.keys(WL.lists)].map((n) => `<option ${n === listName ? "selected" : ""}>${esc(n)}</option>`).join("");
+  const auto = isAuto(listName);
   $("listRename").disabled = $("listDel").disabled = auto;
   const items = currentItems();
   $("listItems").innerHTML = items.length ? items.map((i, k) =>
     `<div data-k="${k}" class="${i.market === state.market && i.symbol === state.symbol ? "cur" : ""}"><span class="sym">${i.open ? '<span class="dot" title="open position">●</span>' : ""}${esc(i.symbol)}</span>${auto ? "" : '<span class="x" title="remove">×</span>'}</div>`).join("")
-    : `<span class="empty">${auto ? "Filled from the paper accounts\u2019 trades." : "Empty. Search a symbol and press ☆ to add it."}</span>`;
+    : `<span class="empty">${auto ? (listName === TRADED ? "Filled from the paper accounts\u2019 trades." : "This account holds nothing yet.") : "Empty. Search a symbol and press ☆ to add it."}</span>`;
   $("listItems").querySelectorAll("div[data-k]").forEach((d) => {
     const it = items[+d.dataset.k];
     d.onclick = (e) => {
@@ -442,7 +449,7 @@ async function removeFromList(it) {
   await saveWatchlists(); renderSide();
 }
 async function toggleStar() {
-  if (listName === TRADED) { listName = Object.keys(WL.lists)[0] || "My list"; if (!WL.lists[listName]) WL.lists[listName] = []; }
+  if (isAuto(listName)) { listName = Object.keys(WL.lists)[0] || "My list"; if (!WL.lists[listName]) WL.lists[listName] = []; }
   const here = { market: state.market, symbol: state.symbol };
   if (inList()) return removeFromList(here);
   WL.lists[listName].push(here);
@@ -463,12 +470,12 @@ function initWatchlists() {
   $("nextBtn").onclick = () => stepSymbol(1);
   $("listNew").onclick = async () => {
     const name = (prompt("Name of the new watchlist:") || "").trim().slice(0, 40);
-    if (!name || name === TRADED || WL.lists[name]) return name && toast("That name is taken");
+    if (!name || isAuto(name) || WL.lists[name]) return name && toast("That name is taken");
     WL.lists[name] = []; listName = name; localStorage.setItem("chart.list", name); await saveWatchlists(); renderSide();
   };
   $("listRename").onclick = async () => {
     const name = (prompt("Rename watchlist:", listName) || "").trim().slice(0, 40);
-    if (!name || name === listName || name === TRADED || WL.lists[name]) return;
+    if (!name || name === listName || isAuto(name) || WL.lists[name]) return;
     WL.lists = Object.fromEntries(Object.entries(WL.lists).map(([k, v]) => [k === listName ? name : k, v]));
     listName = name; localStorage.setItem("chart.list", name); await saveWatchlists(); renderSide();
   };
@@ -519,10 +526,24 @@ const money = (v, market = "stocks") => (v === null || v === undefined ? "–" :
   : "₹" + Math.abs(v).toLocaleString("en-IN", { maximumFractionDigits: 0 })));
 const cls = (v) => (v > 0 ? "pos" : v < 0 ? "neg" : "");
 const esc = (x) => String(x).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
-const COLS = ["Symbol", "Setup", "Status", "Entry", "Exit", "Avg buy", "Avg sell", "Qty", "P&L", "P&L %", "R", ""];
+const COLS = ["Symbol", "Account", "Status", "Entry", "Exit", "Avg buy", "Avg sell", "Qty", "P&L", "P&L %", "Days", ""];
+
+// Every account's money: what it started with and what it is worth now (dividends are credited to
+// cash by the ledger, outside the per-trade price P&L, so they are shown here).
+function renderCapital() {
+  const acc = $("fAccount").value;
+  const rows = ACCOUNTS.accounts.filter((a) => !acc || a.account === acc);
+  $("capital").innerHTML = rows.map((a) => {
+    const chg = a.final_capital - a.starting_capital;
+    return `<span title="as of ${esc(a.through || "–")} · dividends and other ${money(a.dividends_and_other)}">${esc(a.account)} ${money(a.starting_capital)} → <b class="${cls(chg)}">${money(a.final_capital)}</b></span>`;
+  }).join(" · ");
+}
 
 async function loadTrades() {
-  TRADES = await api("/api/charts/trades");
+  [TRADES, ACCOUNTS] = await Promise.all([api("/api/charts/trades"), api("/api/charts/accounts")]);
+  const accs = ACCOUNTS.accounts.map((a) => a.account), curAcc = $("fAccount").value;
+  $("fAccount").innerHTML = '<option value="">All accounts</option>' + accs.map((a) => `<option>${esc(a)}</option>`).join("");
+  $("fAccount").value = accs.includes(curAcc) ? curAcc : "";
   const months = [...new Set(TRADES.map((t) => (t.last_date || "").slice(0, 7)).filter(Boolean))].sort().reverse();
   const cur = $("fMonth").value;
   $("fMonth").innerHTML = '<option value="">All months</option>' + months.map((m) => `<option>${m}</option>`).join("");
@@ -539,6 +560,7 @@ function toast(msg, ms = 6000) {
   clearTimeout(toast.h); toast.h = setTimeout(() => (t.hidden = true), ms);
 }
 
+const CHIP_LIMIT = 40;
 function renderChips() {
   const by = new Map();
   for (const t of TRADES) {
@@ -546,7 +568,7 @@ function renderChips() {
     e.n++; e.open = e.open || t.is_open; by.set(key, e);
   }
   const box = $("chips");
-  box.hidden = by.size === 0;
+  box.hidden = by.size === 0 || by.size > CHIP_LIMIT;   // past that, the side list "Traded (paper)" is the index
   box.innerHTML = '<span class="lbl">Traded:</span>' + [...by].sort((a, b) => a[0].localeCompare(b[0])).map(([k, e]) =>
     `<button data-k="${esc(k)}" class="${e.ok ? (e.open ? "open" : "") : "nodata"} ${P && P.symbol === k ? "on" : ""}" title="${e.ok ? "" : "no price data for this symbol"}${e.open ? " · open position" : ""}">${esc(k)}<small>${e.n}</small></button>`).join("");
   box.querySelectorAll("button").forEach((b) => (b.onclick = async () => {
@@ -559,10 +581,10 @@ function renderChips() {
 }
 
 function visibleTrades() {
-  const st = $("fStatus").value, mo = $("fMonth").value, only = $("fSymbol").checked;
+  const st = $("fStatus").value, mo = $("fMonth").value, only = $("fSymbol").checked, acc = $("fAccount").value;
   const q = $("fText").value.trim().toLowerCase();
   return TRADES.filter((t) => (!q || `${t.symbol} ${t.ticker || ""} ${t.setup}`.toLowerCase().includes(q)) && (!st || (st === "open") === t.is_open) && (!mo || (t.last_date || "").startsWith(mo))
-    && (!only || (P && t.ticker === P.symbol)));
+    && (!only || (P && t.ticker === P.symbol)) && (!acc || t.account === acc));
 }
 
 function renderTrades() {
@@ -576,21 +598,22 @@ function renderTrades() {
     const sym = t.ticker ? esc(t.symbol) : `<span class="nodata" title="no price data">${esc(t.symbol)} ✕</span>`;
     return `<tr data-id="${esc(t.id)}" class="${t.id === SELECTED ? "sel" : ""}">
       <td>${sym}${t.is_fut ? '<span class="tag">FUT</span>' : ""}${t.direction === "short" ? '<span class="tag">SHORT</span>' : ""}</td>
-      <td>${esc(t.setup || "")}</td><td>${t.is_open ? "open" : "closed"}</td>
+      <td>${esc(t.setup || "")}</td><td title="${t.exit_reason ? "exit: " + esc(t.exit_reason) : ""}">${t.is_open ? "open" : "closed"}</td>
       <td>${t.entry_date || "–"}</td><td>${t.exit_date || "–"}</td>
       <td>${t.avg_in ? priceText(t.avg_in) : "–"}</td><td>${t.avg_out ? priceText(t.avg_out) : "–"}</td>
       <td>${num(t.qty_in, 6)}</td>
       <td class="${cls(pnl)}" title="gross ${money(t.realised_gross, t.market)}, charges ${money(t.charges, t.market)}${t.is_open ? ", unrealised " + money(t.unrealised, t.market) : ""}">${money(pnl, t.market)}</td>
       <td class="${cls(t.realised_pct)}">${t.realised_pct === null ? "–" : t.realised_pct.toFixed(2) + "%"}</td>
-      <td>${t.r_multiple === null ? "–" : t.r_multiple.toFixed(2)}</td><td>${warn}</td></tr>`;
+      <td>${t.days_held}</td><td>${warn}</td></tr>`;
   }).join("");
   document.querySelectorAll("#tradetable tbody tr").forEach((tr) => (tr.onclick = () => selectTrade(tr.dataset.id)));
   const done = list.filter((t) => t.qty_out > 0), wins = done.filter((t) => t.realised_net > 0).length;
   const sums = (mk) => { const l = list.filter((t) => t.market === mk); return { n: l.length, re: l.reduce((x, t) => x + t.realised_net, 0), un: l.reduce((x, t) => x + t.unrealised, 0) }; };
   const part = (mk, label) => { const s = sums(mk); return s.n ? `${label} realised <span class="${cls(s.re)}">${money(s.re, mk)}</span> · unrealised <span class="${cls(s.un)}">${money(s.un, mk)}</span>` : ""; };
   $("totals").innerHTML = TRADES.length
-    ? `${list.length} trades · ` + [part("stocks", "stocks"), part("crypto", "crypto")].filter(Boolean).join(" · ") + ` · win rate ${done.length ? Math.round((wins / done.length) * 100) + "%" : "–"}`
+    ? `${list.length} trades · ` + part("stocks", "price P&L") + ` · win rate ${done.length ? Math.round((wins / done.length) * 100) + "%" : "–"}`
     : "";
+  renderCapital();
 }
 
 async function selectTrade(id) {
@@ -616,8 +639,113 @@ function zoomToTrade(t) {
   chart.timeScale().setVisibleLogicalRange({ from: Math.max(-2, a - pad), to: Math.min(P.time.length + 3, hi + pad) });
 }
 
+// ---------- print / export (the matplotlib render, with the paper-trade arrows) ----------
+function visibleWindow() {
+  const r = chart.timeScale().getVisibleLogicalRange(), n = P.time.length;
+  return { start: P.time[Math.max(0, Math.ceil(r.from))], end: P.time[Math.min(n - 1, Math.floor(r.to))] };
+}
+function exportUrl(fmt) {
+  const q = new URLSearchParams({ tf: state.tf, fmt, size: "a4", ...visibleWindow() });
+  return `/api/charts/export/${encodeURIComponent(state.symbol)}?${q}`;
+}
+const xv = (name) => document.querySelector(`input[name="${name}"]:checked`).value;
+let xCandidates = [];
+function xBuildCandidates() {
+  const seen = new Map();
+  const add = (symbol, extra = {}) => seen.set(symbol, { ...(seen.get(symbol) || {}), symbol, ...extra });
+  for (const t of TRADES) if (t.ticker) add(t.ticker, { traded: true, open: (seen.get(t.ticker)?.open) || t.is_open });
+  for (const items of Object.values(WL.lists)) for (const it of items) add(it.symbol, { watch: true });
+  if (P) add(P.symbol);
+  xCandidates = [...seen.values()].sort((a, b) => a.symbol.localeCompare(b.symbol));
+}
+function xRenderList() {
+  const f = $("xFilter").value.trim().toUpperCase();
+  $("xList").innerHTML = xCandidates.filter((c) => !f || c.symbol.includes(f)).map((c) =>
+    `<label><input type="checkbox" data-k="${esc(c.symbol)}" ${c.checked ? "checked" : ""}> ${esc(c.symbol)}${c.open ? " ●" : ""}</label>`).join("")
+    || '<span style="color:#888">No shares yet: they appear after the paper accounts trade, or add shares to a list (☆).</span>';
+  $("xList").querySelectorAll("input").forEach((el) => (el.onchange = () => { xCandidates.find((c) => c.symbol === el.dataset.k).checked = el.checked; xCount(); }));
+  xCount();
+}
+const xCount = () => ($("xCount").textContent = `${xCandidates.filter((c) => c.checked).length} selected`);
+function xPreset(p) {
+  const listKeys = new Set(currentItems().map((i) => i.symbol));
+  const f = $("xFilter").value.trim().toUpperCase();
+  for (const c of xCandidates) {
+    const shown = !f || c.symbol.includes(f);
+    if (p === "none") c.checked = false;
+    else if (p === "all") c.checked = shown;
+    else c.checked = p === "traded" ? !!c.traded : p === "open" ? !!c.open : listKeys.has(c.symbol);
+  }
+  xRenderList();
+}
+function xSync() {
+  $("xMany").hidden = xv("xwhat") !== "many";
+  $("xCombineRow").style.display = xv("xfmt") === "pdf" ? "" : "none";
+  $("xMonthsWrap").style.display = $("xWindow").value === "trade" ? "" : "none";
+}
+function openExport() {
+  if (!P) return;
+  $("xCur").textContent = P.symbol;
+  document.querySelector(`input[name="xtf"][value="${state.tf}"]`).checked = true;
+  xBuildCandidates();
+  if (!xCandidates.some((c) => c.checked)) xCandidates.forEach((c) => (c.checked = P && c.symbol === P.symbol));
+  xRenderList(); xSync();
+  $("xMsg").textContent = "";
+  $("exportOverlay").hidden = false;
+}
+function saveBlob(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+async function runExport() {
+  const fmt = xv("xfmt"), size = xv("xsize"), tf = xv("xtf"), many = xv("xwhat") === "many", save = xv("xout") === "save";
+  const btn = $("xGo"); btn.disabled = true; $("xMsg").textContent = "exporting… (a few seconds per 10 charts)";
+  try {
+    let r, name;
+    if (!many) {
+      if (save) throw new Error("Saving to the folder is for several shares: choose “Several shares”, or use Download.");
+      const q = new URLSearchParams({ tf, fmt, size, download: "true" });
+      if (tf === state.tf) { const w = visibleWindow(); q.set("start", w.start); q.set("end", w.end); }
+      r = await fetch(`/api/charts/export/${encodeURIComponent(state.symbol)}?${q}`);
+      name = `${state.symbol}_chart.${fmt}`;
+    } else {
+      const symbols = xCandidates.filter((c) => c.checked).map((c) => c.symbol);
+      if (!symbols.length) throw new Error("Tick at least one share.");
+      r = await fetch("/api/charts/export/bulk" + (save ? "?save=true" : ""), { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ symbols, tf, fmt, size, window: $("xWindow").value, months_before: +$("xMonths").value || 9,
+          combine_pdf: $("xCombine").checked && fmt === "pdf" }) });
+    }
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    if (save) {
+      const rep = await r.json();
+      $("xMsg").textContent = `Saved ${rep.files.length} file(s) to ${rep.folder}` + (rep.failed.length ? ` · failed: ${rep.failed.map((f) => f.symbol).join(", ")}` : "");
+    } else {
+      const cd = r.headers.get("Content-Disposition") || "", fromHeader = /filename="([^"]+)"/.exec(cd);
+      saveBlob(await r.blob(), fromHeader ? fromHeader[1] : name);
+      let note = "Downloaded.";
+      try { const rep = JSON.parse(r.headers.get("X-Export-Report") || "{}"); if (rep.saved) note = `Downloaded ${rep.saved} chart(s)` + (rep.failed?.length ? ` · failed: ${rep.failed.map((f) => f.symbol).join(", ")}` : ""); } catch (e) { /* optional header */ }
+      $("xMsg").textContent = note;
+    }
+  } catch (e) { $("xMsg").textContent = "Export failed: " + (e.message || e); }
+  btn.disabled = false;
+}
+function initExport() {
+  $("printBtn").onclick = () => { if (P && !window.open(exportUrl("pdf"), "_blank")) location.href = exportUrl("pdf"); };
+  $("exportBtn").onclick = openExport;
+  $("xClose").onclick = () => ($("exportOverlay").hidden = true);
+  $("exportOverlay").onclick = (e) => { if (e.target.id === "exportOverlay") $("exportOverlay").hidden = true; };
+  document.querySelectorAll('#exportDlg input[type=radio]').forEach((r) => (r.onchange = xSync));
+  $("xWindow").onchange = xSync;
+  $("xFilter").oninput = xRenderList;
+  document.querySelectorAll("#exportDlg [data-pre]").forEach((b) => (b.onclick = () => xPreset(b.dataset.pre)));
+  $("xGo").onclick = runExport;
+}
+
 function initTrades() {
+  initExport();
   ["fStatus", "fMonth", "fSymbol"].forEach((id) => ($(id).onchange = renderTrades));
+  $("fAccount").onchange = () => { renderTrades(); placeMarkers(); };
   $("fText").oninput = renderTrades;
   $("panelToggle").onclick = () => { $("panel").classList.toggle("collapsed"); $("panelToggle").textContent = $("panel").classList.contains("collapsed") ? "▸" : "▾"; };
   Promise.all([INIT, loadTrades()]).then(() => {

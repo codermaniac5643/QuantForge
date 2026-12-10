@@ -69,7 +69,7 @@ def build_payload(symbol: str, daily: pd.DataFrame | None, benchmark: pd.Series 
         "yearHigh": float(year["High"].max()), "yearLow": float(year["Low"].min()),
     }
     out = {
-        "symbol": symbol, "name": name, "kind": "stock", "tf": tf, "lastDate": str(daily_last.date()),
+        "symbol": symbol, "name": name, "market": "stocks", "kind": "stock", "tf": tf, "lastDate": str(daily_last.date()),
         "time": [d.strftime("%Y-%m-%d") for d in df.index],
         "open": _clean(df["Open"]), "high": _clean(df["High"]), "low": _clean(df["Low"]),
         "close": _clean(df["Close"]), "volume": _clean(df["Volume"]), "volAvg": _clean(df["VolAvg"]),

@@ -26,6 +26,7 @@ body { display:flex; flex-direction:column; }
 #panelbar { display:flex; gap:10px; align-items:center; padding:4px 12px; height:30px; flex:none; border-bottom:1px solid #eee; }
 #panelbar select { font:inherit; padding:1px 4px; }
 #totals { margin-left:auto; color:#222; }
+#capital { margin-left:12px; color:#222; } #capital .pos { color:#2b3fd6; } #capital .neg { color:#d6249f; }
 #totals .pos { color:#2b3fd6; font-weight:600; } #totals .neg { color:#d6249f; font-weight:600; }
 #panelToggle { border:0; background:none; cursor:pointer; font-size:14px; }
 #tradewrap { overflow:auto; flex:1; }
