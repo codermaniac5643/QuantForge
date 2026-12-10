@@ -258,3 +258,32 @@ def test_jobs_run_one_at_a_time_and_always_call_the_follow_up(tmp_path):
     assert sorted(seen) == ["done", "failed"]
     assert {j.label: j.exit_code for j in queue.all()} == {"bad one": 1, "good one": 0}
     assert queue.busy_with("p1") is None
+
+
+def test_strategies_link_rules_runs_and_paper_accounts(setup):
+    web = setup.client
+    sign_in(web)
+    (setup.root / "backtest_rankings").mkdir()
+    (setup.root / "backtest_rankings" / "mine.json").write_text(json.dumps(
+        {"contract_id": "mine", "title": "My ranking", "spec_id": "none: written by hand", "sources": ["a note"]}))
+    account = json.loads((setup.folder / "account.json").read_text())
+    account["definition"] = "backtest_rankings/mine.json"
+    (setup.folder / "account.json").write_text(json.dumps(account))
+    run = setup.root / "backtest_results" / "mine_run"
+    run.mkdir(parents=True)
+    (run / "config.json").write_text(json.dumps({"config": {"contract_id": "mine", "experiment_id": "mine_x",
+        "start": "2020-01-01", "end": "2021-12-31", "starting_capital": 100000, "currency": "INR"}}))
+    (run / "metrics.json").write_text(json.dumps({"main": "m/chosen", "cases": {"m/chosen": {
+        "annual_return": 0.12, "max_drawdown": 0.2, "sharpe_ratio": 0.8, "final_equity": 125000}}}))
+    listing = {x["id"]: x for x in web.get("/api/strategies").json()}
+    mine = listing["mine"]
+    assert mine["kind"] == "ranking" and mine["spec_note"] == "none: written by hand" and mine["accounts"] == ["paper_test"]
+    assert mine["runs"][0]["final_capital"] == 125000 and mine["runs"][0]["cagr_pct"] == 12.0
+    detail = web.get("/api/strategies/mine").json()
+    assert detail["run"] == "mine_run" and '"title": "My ranking"' in detail["rules"]
+    assert "error" in detail["score"]                     # no protocol data in the test folder: said, not hidden
+    assert detail["account_facts"][0]["account"] == "paper_test"
+    assert web.get("/api/strategies/mine?run=other").status_code == 404
+    assert web.get("/api/strategies/nope").status_code == 404
+    assert web.get("/api/strategies/compare?runs=mine_run,../x").status_code == 404
+    assert web.get("/api/strategies/compare?runs=mine_run").json()[0]["run"] == "mine_run"

@@ -197,6 +197,7 @@ def _equity_curve(b: Backend, account: str) -> dict:
 # ── routes ──────────────────────────────────────────────────────────────────
 
 def install(app: FastAPI, b: Backend) -> None:
+    install_strategies(app, b)
 
     # Overview and accounts ────────────────────────────────────────────────
 
@@ -723,7 +724,7 @@ def _case_summary(case: str, series: pd.Series) -> dict:
 
 
 def _run_summary(path: Path) -> dict | None:
-    """Final capital, CAGR and worst drawdown for every case of a run; the first case leads the list."""
+    """Final capital, CAGR and worst drawdown for every case of a run; its main case leads the list."""
     if not (path / "equity.parquet").is_file():
         return None
     try:
@@ -733,16 +734,188 @@ def _run_summary(path: Path) -> dict | None:
     if not curves:
         return None
     cases = [_case_summary(case, series) for case, series in curves.items()]
+    main = _json_file(path / "metrics.json").get("main")
+    cases.sort(key=lambda c: c["case"] != main)            # the run's own main case first, then file order
     stamp = datetime.fromtimestamp((path / "equity.parquet").stat().st_mtime, tz=timezone.utc).isoformat()
     return {"id": path.name, **cases[0], "cases": cases, "created_at": stamp,
             "has_report": (path / "report.md").is_file()}
 
 
 def _run_curve(path: Path, points: int = 600, most: int = 4) -> dict:
-    curves = list(_run_frame(path).items())[:most]
+    main = _json_file(path / "metrics.json").get("main")
+    curves = sorted(_run_frame(path).items(), key=lambda kv: kv[0] != main)[:most]
     dates = sorted(set().union(*(set(s.index) for _, s in curves)))
     step = max(1, len(dates) // points)
     keep = dates[::step] + ([dates[-1]] if (len(dates) - 1) % step else [])
     return {"dates": [d.strftime("%Y-%m-%d") for d in keep],
             "series": [{"case": case, "equity": [None if pd.isna(v) else round(float(v), 2)
                                                   for v in s.reindex(keep)]} for case, s in curves]}
+
+
+# ── Strategies and evidence ─────────────────────────────────────────────────
+
+STRATEGY_FOLDERS = (("contract", "backtest_contracts"), ("ranking", "backtest_rankings"))
+
+
+def _json_file(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _as_uuid(text) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(str(text))
+    except ValueError:
+        return None
+
+
+def _strategy_files(root: Path) -> dict[str, dict]:
+    """Every strategy the backtests know: one per contract or ranking-rules file, by its contract_id."""
+    out = {}
+    for kind, folder in STRATEGY_FOLDERS:
+        for path in sorted((root / folder).glob("*.json")) if (root / folder).is_dir() else []:
+            raw = _json_file(path)
+            ident = raw.get("contract_id") or path.stem
+            spec = raw.get("strategy_id") if kind == "contract" else raw.get("spec_id")
+            out[ident] = {"id": ident, "kind": kind, "file": f"{folder}/{path.name}", "title": raw.get("title") or ident,
+                          "variant": raw.get("variant"), "bar": raw.get("bar") or ("1d" if kind == "ranking" else None),
+                          "spec_id": str(_as_uuid(spec)) if _as_uuid(spec) else None,
+                          "spec_note": None if _as_uuid(spec) else spec,
+                          "paper_id": str(_as_uuid(raw.get("paper_id"))) if _as_uuid(raw.get("paper_id")) else None,
+                          "sources": raw.get("sources") or [],
+                          "components": [c.get("rules", {}).get("contract_id") or Path(c.get("rules_file", "")).stem
+                                         for c in raw.get("components", [])],
+                          "_raw": raw}
+    return out
+
+
+def _runs_by_strategy(root: Path) -> dict[str, list[dict]]:
+    out: dict[str, list[dict]] = {}
+    folder = root / "backtest_results"
+    for path in sorted(folder.iterdir()) if folder.is_dir() else []:
+        config = _json_file(path / "config.json").get("config") or {}
+        metrics = _json_file(path / "metrics.json")
+        main = metrics.get("main")
+        figures = (metrics.get("cases") or {}).get(main) or {}
+        if not config.get("contract_id") or not figures:
+            continue
+        stamp = datetime.fromtimestamp((path / "metrics.json").stat().st_mtime, tz=timezone.utc).isoformat()
+        out.setdefault(config["contract_id"], []).append({
+            "id": path.name, "experiment": config.get("experiment_id"), "first_day": config.get("start"),
+            "last_day": config.get("end"), "case": main, "currency": config.get("currency"),
+            "cost_profile": config.get("cost_profile"), "starting_capital": config.get("starting_capital"),
+            "final_capital": figures.get("final_equity"), "cagr_pct": _pct(figures.get("annual_return")),
+            "max_drawdown_pct": _pct(figures.get("max_drawdown")), "sharpe": _round(figures.get("sharpe_ratio")),
+            "costs_paid": figures.get("costs_paid"), "created_at": stamp})
+    for runs in out.values():
+        runs.sort(key=lambda r: r["created_at"], reverse=True)
+    return out
+
+
+def _pct(value) -> float | None:
+    return None if value is None else round(float(value) * 100, 2)
+
+
+def _round(value) -> float | None:
+    return None if value is None else round(float(value), 3)
+
+
+_SCORES: dict[tuple, dict] = {}
+_SCORES_LOCK = threading.Lock()
+
+
+def _score(b: Backend, run_id: str, curve_points: int = 0) -> dict:
+    """The four pass marks of a run (cached until its metrics change)."""
+    from quantforge.backtesting import research
+
+    path = b.root / "backtest_results" / run_id
+    if not RUN_ID.match(run_id) or not (path / "metrics.json").is_file():
+        raise HTTPException(404, "no such run")
+    key = (str(path), (path / "metrics.json").stat().st_mtime, curve_points)
+    with _SCORES_LOCK:
+        if key in _SCORES:
+            return _SCORES[key]
+    try:
+        found = research.score(b.config_dir / "backtest.json", path, b.data_dir, curve_points)
+    except Exception as error:      # noqa: BLE001 - research, data and file errors all say why
+        found = {"error": str(error)}
+    with _SCORES_LOCK:
+        if len(_SCORES) > 500:
+            _SCORES.clear()
+        _SCORES[key] = found
+    return found
+
+
+def _paper_titles(b: Backend, strategies: list[dict]) -> None:
+    """Fill in each strategy's paper (contracts name it; rankings reach it through their spec)."""
+    from quantforge.database.models.paper import PaperRecord
+    from quantforge.database.models.strategy import StrategyRecord
+
+    try:
+        with b.sessions() as db:
+            for item in strategies:
+                paper_id = _as_uuid(item["paper_id"]) if item["paper_id"] else None
+                if paper_id is None and item["spec_id"]:
+                    spec = db.get(StrategyRecord, uuid.UUID(item["spec_id"]))
+                    paper_id = spec.paper_id if spec else None
+                record = db.get(PaperRecord, paper_id) if paper_id else None
+                item["paper"] = {"id": str(record.id), "title": record.title} if record else None
+    except Exception:      # noqa: BLE001 - the page still shows the strategy without its paper
+        for item in strategies:
+            item.setdefault("paper", None)
+
+
+def _accounts_for(b: Backend) -> dict[str, list[str]]:
+    """Which paper accounts run each strategy (by the rules file the account was opened with)."""
+    out: dict[str, list[str]] = {}
+    for account in _account_ids(b):
+        definition = _json_file(b.accounts_dir / account / "account.json").get("definition", "")
+        ident = _json_file(b.root / definition).get("contract_id") if definition else None
+        if ident:
+            out.setdefault(ident, []).append(account)
+    return out
+
+
+def install_strategies(app: FastAPI, b: Backend) -> None:
+
+    def listing() -> list[dict]:
+        files, runs, accounts = _strategy_files(b.root), _runs_by_strategy(b.root), _accounts_for(b)
+        items = []
+        for ident, item in files.items():
+            item = {k: v for k, v in item.items() if k != "_raw"}
+            item.update({"runs": runs.get(ident, []), "accounts": accounts.get(ident, [])})
+            items.append(item)
+        _paper_titles(b, items)
+        return items
+
+    @app.get("/api/strategies")
+    def strategies() -> list[dict]:
+        return listing()
+
+    @app.get("/api/strategies/compare")
+    def compare(runs: str = Query(..., max_length=2000)) -> list[dict]:
+        out = []
+        for run_id in [r for r in runs.split(",") if r][:12]:
+            found = _score(b, run_id, 400)
+            out.append({"run": run_id, **found})
+        return out
+
+    @app.get("/api/strategies/{ident}")
+    def strategy(ident: str, run: str | None = Query(None, max_length=120)) -> dict:
+        files = _strategy_files(b.root)
+        if ident not in files:
+            raise HTTPException(404, "no such strategy")
+        item = next(i for i in listing() if i["id"] == ident)
+        chosen = run or (item["runs"][0]["id"] if item["runs"] else None)
+        if chosen and chosen not in {r["id"] for r in item["runs"]}:
+            raise HTTPException(404, "that run is not a run of this strategy")
+        exam = _json_file(b.config_dir / "paper_exam.json")
+        return {**item, "rules": json.dumps(files[ident]["_raw"], indent=2), "run": chosen,
+                "score": _score(b, chosen, 600) if chosen else None,
+                "account_facts": [_facts(b, a) for a in item["accounts"]],
+                "exam": {"checkpoint_months": exam.get("checkpoint_months"),
+                         "verdict_months": exam.get("verdict_checkpoint_months"),
+                         "benchmark": (exam.get("benchmark") or {}).get("label"), "source": exam.get("source")}}

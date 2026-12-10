@@ -94,6 +94,22 @@ def export_cmd(scope: str, tf: str, fmt: str, size: str, months_before: int, acc
         click.echo("no paper trades yet: nothing to export")
 
 
+def _tunnel_hint(port: int) -> str:
+    """The SSH command another computer runs to reach this page. The server itself stays on 127.0.0.1."""
+    import getpass
+    import socket
+    import subprocess
+
+    try:
+        name = subprocess.run(["scutil", "--get", "LocalHostName"], capture_output=True, text=True,
+                              timeout=2).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        name = ""
+    host = f"{name}.local" if name else socket.gethostname()
+    return (f"ssh -N -L {port}:127.0.0.1:{port} {getpass.getuser()}@{host}  then open http://localhost:{port}/ "
+            "there (needs Remote Login on this Mac; docs/spec/WEB_APP.md)")
+
+
 @click.command("serve")
 @click.option("--port", default=8765, show_default=True, type=click.IntRange(1024, 65535),
               help="Port on 127.0.0.1 (8000 is left for the Upstox login).")
@@ -120,6 +136,7 @@ def serve_cmd(port: int, no_browser: bool, accounts_dir: Path | None) -> None:
     app = create_app(Path.cwd(), accounts_dir=accounts_dir.resolve() if accounts_dir else None, auth=auth)
     url = f"http://{HOST}:{port}/app/"   # sends you to /signin/ first when not signed in
     click.echo(f"serving {url}  (Ctrl+C to stop)")
+    click.echo(f"from another computer: {_tunnel_hint(port)}")
     if not no_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
     uvicorn.run(app, host=HOST, port=port, log_level="warning")

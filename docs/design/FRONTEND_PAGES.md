@@ -2,7 +2,7 @@
 
 **Document:** `docs/design/FRONTEND_PAGES.md`
 **Updated:** 2026-12-10
-**Status:** v1 built 2026-12-10 ([WEB_APP.md](../spec/WEB_APP.md)). v2 pages are partly covered: the agent panel (note, chat, spend) and a System page exist; Strategies and evidence does not.
+**Status:** v1 built 2026-12-10 ([WEB_APP.md](../spec/WEB_APP.md)). v2: Strategies and evidence built 2026-12-11; the agent panel (note, chat, spend) and a System page exist.
 **Design reference:** `3 · App home (F + H merged)-html.zip` (`App.dc.html`, the app home). An older mockup is [frontend_mockup.html](frontend_mockup.html).
 
 Decisions already made:

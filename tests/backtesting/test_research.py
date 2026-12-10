@@ -142,6 +142,14 @@ def test_evaluation_compares_with_the_benchmark_and_applies_the_pass_marks(tmp_p
     assert "Worst drawdown within 35%: PASS" in text
     assert "design (2018-06-01" in text and "validation (2019-01-01" in text and "| final" not in text
     assert (folder / "evaluation.md").read_text() == text
+    scored = research.score(app, folder, tmp_path / "data", curve_points=50)
+    assert scored["passed"] >= 2 and scored["out_of"] == 4 and scored["case"] == "m"
+    assert [m["mark"] for m in scored["marks"]][:2] == ["Worst drawdown within 35%", "Yearly return above the benchmark"]
+    shown = {None: "not computed", True: "PASS", False: "FAIL"}
+    assert all(f"{m['mark']}: {shown[m['passed']]}" in text for m in scored["marks"])
+    assert scored["final_capital"] == pytest.approx(curve[-1])
+    assert scored["curve"]["strategy"][-1] == pytest.approx(curve[-1], abs=0.01)
+    assert len(scored["curve"]["dates"]) == len(scored["curve"]["benchmark"]) < 2 * 50 + 2
 
 
 def test_periods_may_not_overlap():

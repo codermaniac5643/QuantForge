@@ -292,8 +292,12 @@ def rolling_windows(equity: pd.Series, held: pd.Series, years: int, per_year: in
             "worst_gap": float(gap.min()), "worst_pace": float(pace.min()), "median_pace": float(pace.median())}
 
 
-def evaluate(repo_root: Path, app_config: Path, folder: Path, data_dir: Path) -> str:
-    """Write evaluation.md beside a run's report and return it."""
+def _ratio(figures: dict) -> float | None:
+    return figures["annual_return"] / figures["max_drawdown"] if figures["max_drawdown"] else None
+
+
+def _scored(app_config: Path, folder: Path, data_dir: Path) -> dict:
+    """A run's main case and the benchmark held over the same days, with the four pass marks."""
     research = load_research(app_config)
     stored = json.loads((folder / "config.json").read_text(encoding="utf-8"))
     config = stored["config"]
@@ -316,9 +320,48 @@ def evaluate(repo_root: Path, app_config: Path, folder: Path, data_dir: Path) ->
     held = capital * aligned / aligned.iloc[0]
     ours = performance(equity, capital, convention, None)
     theirs = performance(held, capital, convention, None)
+    limit = protocol.max_drawdown_limit / 100
+    marks = [(f"Worst drawdown within {protocol.max_drawdown_limit:g}%", ours["max_drawdown"] <= limit),
+             ("Yearly return above the benchmark", ours["annual_return"] > theirs["annual_return"])]
+    for label, a, b in (("Sharpe ratio", ours["sharpe_ratio"], theirs["sharpe_ratio"]),
+                        ("Return / drawdown", _ratio(ours), _ratio(theirs))):
+        marks.append((f"{label} above the benchmark", None if a is None or b is None else a > b))
+    return {"research": research, "name": name, "protocol": protocol, "config": config, "metrics": metrics,
+            "contract": contract, "convention": convention, "capital": capital, "equity": equity,
+            "benchmark": benchmark, "held": held, "ours": ours, "theirs": theirs, "marks": marks}
 
-    def ratio(figures: dict) -> float | None:
-        return figures["annual_return"] / figures["max_drawdown"] if figures["max_drawdown"] else None
+
+def score(app_config: Path, folder: Path, data_dir: Path, curve_points: int = 0) -> dict:
+    """The four pass marks of a run's main case, as plain numbers (for the app's strategy page).
+    With curve_points, also the main case and the benchmark held from the same capital, sampled."""
+    s = _scored(app_config, folder, data_dir)
+    curve = None
+    if curve_points:
+        step = max(1, len(s["equity"]) // curve_points)
+        rows = list(range(0, len(s["equity"]), step))
+        rows += [len(s["equity"]) - 1] if rows[-1] != len(s["equity"]) - 1 else []
+        curve = {"dates": [str(pd.Timestamp(d).date()) for d in s["equity"].index[rows]],
+                 "strategy": [round(float(v), 2) for v in s["equity"].iloc[rows]],
+                 "benchmark": [round(float(v), 2) for v in s["held"].iloc[rows]]}
+    keys = ("annual_return", "volatility", "sharpe_ratio", "max_drawdown")
+    side = lambda f: {**{k: f[k] for k in keys}, "return_over_drawdown": _ratio(f)}  # noqa: E731
+    return {"case": s["metrics"]["main"], "protocol": s["name"], "benchmark": s["benchmark"].series,
+            "benchmark_note": s["benchmark"].note, "strategy": side(s["ours"]), "held_benchmark": side(s["theirs"]),
+            "marks": [{"mark": label, "passed": passed} for label, passed in s["marks"]],
+            "passed": sum(1 for _, passed in s["marks"] if passed), "out_of": len(s["marks"]),
+            "periods": s["protocol"].touched(date.fromisoformat(s["config"]["start"]),
+                                             date.fromisoformat(s["config"]["end"])),
+            "starting_capital": s["capital"], "final_capital": float(s["equity"].iloc[-1]),
+            "benchmark_final_capital": float(s["held"].iloc[-1]), "curve": curve}
+
+
+def evaluate(repo_root: Path, app_config: Path, folder: Path, data_dir: Path) -> str:
+    """Write evaluation.md beside a run's report and return it."""
+    s = _scored(app_config, folder, data_dir)
+    research, name, protocol, config = s["research"], s["name"], s["protocol"], s["config"]
+    metrics, contract, convention, capital = s["metrics"], s["contract"], s["convention"], s["capital"]
+    equity, benchmark, held, ours, theirs = s["equity"], s["benchmark"], s["held"], s["ours"], s["theirs"]
+    ratio = _ratio
 
     rows = [("Yearly return", "annual_return"), ("Volatility", "volatility"),
             ("Sharpe ratio", "sharpe_ratio"), ("Worst drawdown", "max_drawdown")]
@@ -331,16 +374,8 @@ def evaluate(repo_root: Path, app_config: Path, folder: Path, data_dir: Path) ->
     lines += [f"| Return / drawdown | {_shown(ratio(ours), 'ratio')} | {_shown(ratio(theirs), 'ratio')} |",
               "", f"Benchmark: {benchmark.note}", "", "## Pass marks", ""]
 
-    def mark(passed: bool) -> str:
-        return "PASS" if passed else "FAIL"
-
-    limit = protocol.max_drawdown_limit / 100
-    lines.append(f"- Worst drawdown within {protocol.max_drawdown_limit:g}%: {mark(ours['max_drawdown'] <= limit)}")
-    lines.append(f"- Yearly return above the benchmark: {mark(ours['annual_return'] > theirs['annual_return'])}")
-    for label, a, b in (("Sharpe ratio", ours["sharpe_ratio"], theirs["sharpe_ratio"]),
-                        ("Return / drawdown", ratio(ours), ratio(theirs))):
-        lines.append(f"- {label} above the benchmark: "
-                     + ("not computed" if a is None or b is None else mark(a > b)))
+    lines += [f"- {label}: " + ("not computed" if passed is None else "PASS" if passed else "FAIL")
+              for label, passed in s["marks"]]
 
     lines += ["", "## By period", "", "| Period | Strategy return | Drawdown | Benchmark return | Drawdown |",
               "|---|---|---|---|---|"]

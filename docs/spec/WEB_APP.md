@@ -1,7 +1,7 @@
 # The QuantForge app (web pages)
 
 **Document:** `docs/spec/WEB_APP.md`
-**Updated:** 2026-12-10
+**Updated:** 2026-12-11
 **Code:** `src/quantforge/web/api.py`, `src/quantforge/web/jobs.py`, `web/app/`, `src/quantforge/backtesting/paper_review.py`
 **Design:** `docs/design/` (layout and colours from `App.dc.html`; the page list in [FRONTEND_PAGES.md](../design/FRONTEND_PAGES.md))
 
@@ -19,6 +19,8 @@ Every page and API needs a sign-in ([WEB_AUTH.md](WEB_AUTH.md)), and every chang
 | Papers | `#/papers` | Every paper with its step (imported, downloaded, processed, extracted, under review, approved, rejected) | Import an arXiv id; upload a PDF |
 | One paper | `#/papers/<id>` | Its steps, specs and jobs | Download, process (free); extract (**paid**, asks first) |
 | Spec | `#/specs/<id>` | Checklist and the full review sheet (rules, formulas, evidence, flags) | Approve (you tick that you compared every formula with the PDF) or reject with notes |
+| Strategies | `#/strategies` | Every strategy side by side: start → final capital, CAGR against Nifty 200's, worst drawdown, Sharpe, the four pass marks, its paper account; a growth-of-100 chart of the ticked rows. Each row starts on its newest run | Pick the run per row; tick rows for the chart |
+| One strategy | `#/strategies/<id>` | Its paper and spec, what it is made of, sources; the chosen run's capital, pass marks and figures against Nifty 200 held from the same capital, with the curve; all its runs; its paper account and forward-exam checkpoints; the rules file, read only | Pick a run |
 | Backtests | `#/backtests`, `#/backtests/<run>` | Every run: each case's first-day value, final capital, CAGR, worst drawdown; the curve and `report.md` | — |
 | Contract | `#/contracts/<name>` | The contract JSON, read only | — |
 | Paper trading | `#/accounts`, `#/accounts/<id>` | Value, return, gap to Nifty 200, holdings with live prices, every fill (each links to its chart), notes, review decisions, settings | Freeze or unfreeze, with a reason |
@@ -28,6 +30,23 @@ Every page and API needs a sign-in ([WEB_AUTH.md](WEB_AUTH.md)), and every chang
 | Charts | `/charts/` | The white chart page ([CHARTS.md](CHARTS.md)) | — |
 
 The right-hand panel holds the agent: today's note, waiting review lists and requests, and the chat. Each chat message is a model call and counts against the agent's daily limit.
+
+The pass marks come from `backtesting/research.py` (`score`), the same calculation `quantforge backtest evaluate` writes into `evaluation.md`. They use the run's main case and the testing protocol for its currency; a run whose currency has no protocol (the US Century reproduction) says so instead of showing marks.
+
+## Using it from another computer
+
+The server only ever listens on 127.0.0.1, and its cookie has no Secure flag, so it must not be opened to the network directly. Reach it through an SSH tunnel instead: the traffic is encrypted, and to the server the other computer looks like this Mac.
+
+1. **On this Mac, once:** System Settings → General → Sharing → turn on **Remote Login**, and under its (i) allow only your own user. Keep the Mac awake (System Settings → Energy) while you use it.
+2. **On this Mac:** `quantforge serve --no-browser`. It prints the exact tunnel command.
+3. **On the other computer** (macOS, Linux, or Windows 10/11 in PowerShell; all have `ssh`):
+   ```bash
+   ssh -N -L 8765:127.0.0.1:8765 kushalkr@Kushals-Mac-mini.local
+   ```
+   Leave it open, then browse to `http://localhost:8765/` there and sign in as usual. Close the tunnel with Ctrl+C.
+4. If the name does not resolve, use the Mac's address on your network instead of `Kushals-Mac-mini.local` (System Settings → Wi-Fi or Network → Details). Away from home, the same command works over a private network such as Tailscale; do not forward port 22 on your router.
+
+The host check accepts `localhost` and `127.0.0.1` on any port, so `-L 9000:127.0.0.1:8765` and `http://localhost:9000/` work too. SSH keys (`ssh-copy-id`) save typing the Mac's password each time.
 
 ## How each change is made
 

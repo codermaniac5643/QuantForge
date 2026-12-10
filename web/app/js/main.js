@@ -14,18 +14,19 @@ export const cache = {};               // last lists fetched, shared by the expl
 const ROUTES = [
   [/^\/?$/, "pipeline"], [/^\/papers$/, "papers"], [/^\/papers\/([\w-]+)$/, "paper"],
   [/^\/specs\/([\w-]+)$/, "spec"], [/^\/backtests$/, "backtests"], [/^\/backtests\/([\w.-]+)$/, "backtest"],
-  [/^\/contracts\/([\w.-]+)$/, "contract"], [/^\/accounts$/, "accounts"], [/^\/accounts\/([a-z0-9_]+)$/, "account"],
+  [/^\/contracts\/([\w.-]+)$/, "contract"], [/^\/strategies$/, "strategies"], [/^\/strategies\/([\w.-]+)(?:\?.*)?$/, "strategy"], [/^\/accounts$/, "accounts"], [/^\/accounts\/([a-z0-9_]+)$/, "account"],
   [/^\/reviews$/, "reviews"], [/^\/audit$/, "audit"], [/^\/system$/, "system"],
 ];
 const SECTION = { pipeline: "pipeline", papers: "papers", paper: "papers", spec: "papers", backtests: "backtests",
-  backtest: "backtests", contract: "backtests", accounts: "accounts", account: "accounts", reviews: "reviews",
+  backtest: "backtests", contract: "strategies", strategies: "strategies", strategy: "strategies", accounts: "accounts", account: "accounts", reviews: "reviews",
   audit: "audit", system: "system" };
 
 function parse(hash) {
-  const path = decodeURIComponent((hash || "#/").replace(/^#/, "")) || "/";
+  const full = decodeURIComponent((hash || "#/").replace(/^#/, "")) || "/";
+  const path = full.split("?")[0] || "/";
   for (const [re, name] of ROUTES) {
     const m = path.match(re);
-    if (m) return { name, args: m.slice(1), path };
+    if (m) return { name, args: m.slice(1), path: full };
   }
   return { name: "pipeline", args: [], path: "/" };
 }
@@ -58,8 +59,9 @@ async function render() {
 
 // ── tabs ──────────────────────────────────────────────────────────────────
 function openTab(path, title) {
-  const found = tabs.find((t) => t.path === path);
-  if (found) found.title = title;
+  const base = (x) => x.split("?")[0];
+  const found = tabs.find((t) => base(t.path) === base(path));       // a page's tab follows its ?run= choice
+  if (found) Object.assign(found, { title, path });
   else tabs.push({ path, title });
   if (tabs.length > 8) tabs = tabs.filter((t) => t.path === path || t.path === "/").slice(-8);
   sessionStorage.setItem(TABS_KEY, JSON.stringify(tabs));
@@ -115,14 +117,16 @@ function group(key, label, items) {
   } }, `${open ? "▾" : "▸"} ${label}`), open ? items : null];
 }
 function drawExplorer() {
-  const papers = cache.papers || [], contracts = cache.contracts || [], runs = cache.backtests || [];
+  const papers = cache.papers || [], strategies = cache.strategies || [], runs = cache.backtests || [];
   const accounts = cache.overview?.accounts || [];
   clear($("explorer"), h("div.head", "EXPLORER"),
     group("papers", `Papers · ${papers.length}`, [
       papers.slice(0, 12).map((p) => h("a", { href: `#/papers/${p.id}`, title: p.title }, p.title)),
       papers.length > 12 ? h("a", { href: "#/papers" }, `all ${papers.length} papers…`) : null]),
-    group("contracts", `Contracts · ${contracts.length}`,
-      contracts.map((c) => h("a.leaf", { href: `#/contracts/${c.name}`, title: c.title }, c.name))),
+    group("strategies", `Strategies · ${strategies.length}`, strategies.map((x) => [
+      h("a", { href: `#/strategies/${x.id}`, title: x.title }, x.title),
+      h("a.leaf", { href: x.kind === "contract" ? `#/contracts/${x.id}` : `#/strategies/${x.id}`, title: x.file }, x.file.split("/").pop()),
+      x.runs.slice(0, 2).map((r) => h("a.leaf", { href: `#/backtests/${r.id}`, title: r.id, class: "run" }, `bt ${r.id.slice(-12)}`))])),
     group("backtests", `Backtests · ${runs.length}`, [
       runs.slice(0, 10).map((r) => h("a.leaf", { href: `#/backtests/${r.id}`, title: r.id }, r.id)),
       runs.length > 10 ? h("a", { href: "#/backtests" }, `all ${runs.length} runs…`) : null]),
@@ -135,12 +139,13 @@ function markExplorer(path) {
 }
 
 export async function loadLists() {
-  const [overview, papers, contracts, backtests] = await Promise.allSettled(
-    [get("/api/overview"), get("/api/papers"), get("/api/contracts"), get("/api/backtests")]);
+  const [overview, papers, contracts, backtests, strategies] = await Promise.allSettled(
+    [get("/api/overview"), get("/api/papers"), get("/api/contracts"), get("/api/backtests"), get("/api/strategies")]);
   if (overview.status === "fulfilled") cache.overview = overview.value;
   if (papers.status === "fulfilled") cache.papers = papers.value;
   if (contracts.status === "fulfilled") cache.contracts = contracts.value;
   if (backtests.status === "fulfilled") cache.backtests = backtests.value;
+  if (strategies.status === "fulfilled") cache.strategies = strategies.value;
   drawExplorer();
   const waiting = cache.overview?.reviews_waiting?.length || 0;
   $("reviewCount").hidden = !waiting;

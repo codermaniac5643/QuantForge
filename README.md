@@ -383,7 +383,7 @@ docs/                   specs, plans, reviews
 | Live prices (Upstox websocket) | ✅ Working, display only |
 | Chart page with paper trades, print and export | ✅ Working ([CHARTS.md](docs/spec/CHARTS.md)) |
 | Web sign-in (JWT, 12-hour sessions, lockout, CSRF) | ✅ Working ([WEB_AUTH.md](docs/spec/WEB_AUTH.md)) |
-| App: pipeline, papers, backtests, paper accounts, review-day gate, audit, agent | ✅ Working ([WEB_APP.md](docs/spec/WEB_APP.md)) |
+| App: pipeline, papers, strategies and evidence, backtests, paper accounts, review-day gate, audit, agent | ✅ Working ([WEB_APP.md](docs/spec/WEB_APP.md); from another PC through an SSH tunnel) |
 | Short selling, futures | ⬜ Not built |
 
 **Reproducing the results above takes more than cloning.** Papers, extracted specs and price data are not in this repository. A contract only runs against its approved spec in your own database, and experiment files name data snapshots by download date. Downloaded data may also have been revised. Check NSE's and Upstox's terms before using their data.

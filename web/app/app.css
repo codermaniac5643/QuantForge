@@ -132,11 +132,13 @@ input:focus, textarea:focus, select:focus, .btn:focus-visible { outline: 2px sol
 .chart .line { fill: none; stroke: var(--accent); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
 .chart .line.bench { stroke: #6d7280; stroke-dasharray: 4 3; }
 .chart .line.s2 { stroke: var(--good); } .chart .line.s3 { stroke: var(--warn); } .chart .line.s4 { stroke: #5BA8FF; }
+.chart .line.s5 { stroke: #FF8AC8; } .chart .line.s6 { stroke: #7FE3E0; }
 .chart .cursor { stroke: #4a4d58; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .legend { display: flex; gap: 14px; font-size: 11px; color: var(--muted); margin-bottom: 4px; flex-wrap: wrap; }
 .legend span::before { content: ""; display: inline-block; width: 10px; height: 2px; margin-right: 5px; vertical-align: middle; background: var(--accent); }
 .legend .bench::before { background: #6d7280; } .legend .s2::before { background: var(--good); }
 .legend .s3::before { background: var(--warn); } .legend .s4::before { background: #5BA8FF; }
+.legend .s5::before { background: #FF8AC8; } .legend .s6::before { background: #7FE3E0; }
 .chart-tip { position: absolute; top: 18px; left: 10px; display: none; gap: 10px; flex-wrap: wrap; font: 11px var(--mono); background: #101115e6; border: 1px solid var(--line3); padding: 4px 8px; border-radius: 4px; pointer-events: none; }
 
 /* steps of a paper */
@@ -182,3 +184,8 @@ body.resizing iframe, body.resizing .page { pointer-events: none; }
 .tab.drop-before { box-shadow: inset 2px 0 0 var(--accent); }
 .tab.drop-after { box-shadow: inset -2px 0 0 var(--accent); }
 .tab.moving { opacity: .4; }
+.explorer a.leaf.run { color: var(--accent-soft); }
+select.small { font-size: 12px; padding: 4px 6px; max-width: 280px; }
+.explorer > * { flex-shrink: 0; }                 /* long trees scroll instead of squashing */
+td .strategy-name { min-width: 230px; max-width: 340px; }
+td select.small { min-width: 230px; }

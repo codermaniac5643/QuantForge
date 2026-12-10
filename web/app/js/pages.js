@@ -486,4 +486,158 @@ async function system(el) {
   return "System";
 }
 
-export const PAGES = { pipeline, papers, paper, spec, backtests, backtest, contract, accounts, account, reviews, audit, system };
+// ── Strategies and evidence ───────────────────────────────────────────────
+const MARK_TONE = (m) => (m.passed === true ? "good" : m.passed === false ? "bad" : "");
+const marksBadge = (sc) => !sc ? "—" : sc.error ? h("span.small.muted", { title: sc.error }, "not scored")
+  : badge(`${sc.passed} of ${sc.out_of}`, sc.passed === sc.out_of ? "good" : sc.passed >= sc.out_of / 2 ? "warn" : "bad");
+const runLabel = (r) => `${r.experiment || r.id} · ${r.first_day} → ${r.last_day}`;
+const SERIES = ["", "s2", "s3", "s4", "s5", "s6"];
+
+async function strategies(el) {
+  const list = await get("/api/strategies");
+  const withRuns = list.filter((x) => x.runs.length);
+  const chosen = JSON.parse(sessionStorage.getItem("qf.compare") || "{}");     // strategy -> run id
+  const shown = new Set(JSON.parse(sessionStorage.getItem("qf.compareShown") || "null")
+    ?? withRuns.filter((x) => x.accounts.length).map((x) => x.id));
+  const save = () => {
+    sessionStorage.setItem("qf.compare", JSON.stringify(chosen));
+    sessionStorage.setItem("qf.compareShown", JSON.stringify([...shown]));
+  };
+  for (const x of withRuns) if (!x.runs.some((r) => r.id === chosen[x.id])) chosen[x.id] = x.runs[0].id;
+
+  el.append(h("div", h("h1", "Strategies and evidence"), h("p.small.muted",
+    "Each strategy's rules file, the paper it came from, its backtests and its paper account. Marks are the four pass marks ",
+    "of the testing protocol, scored on a run's main case against Nifty 200 with dividends over the same days. ",
+    "Each row starts on its newest run; pick another in the list.")));
+
+  const tableHolder = h("div"), chartHolder = h("div");
+  const scores = {};
+  async function scoreAll() {
+    const runs = withRuns.map((x) => chosen[x.id]);
+    const found = await get(`/api/strategies/compare?runs=${encodeURIComponent(runs.join(","))}`);
+    for (const f of found) scores[f.run] = f;
+  }
+  function drawTable() {
+    clear(tableHolder, table([
+      { label: "Chart", cell: (x) => h("input", { type: "checkbox", checked: shown.has(x.id), title: "Show on the chart",
+          onchange: (e) => { e.target.checked ? shown.add(x.id) : shown.delete(x.id); save(); drawChart(); } }) },
+      { label: "Strategy", cell: (x) => h("div.strategy-name", h("a", { href: `#/strategies/${x.id}` }, x.title),
+          h("div.small.muted", x.paper ? x.paper.title : x.spec_note ? "no paper spec" : "—")) },
+      { label: "Run", cell: (x) => h("select.small", { onchange: async (e) => {
+          chosen[x.id] = e.target.value; save();
+          Object.assign(scores, Object.fromEntries((await get(`/api/strategies/compare?runs=${encodeURIComponent(e.target.value)}`)).map((f) => [f.run, f])));
+          drawTable(); drawChart();
+        } }, x.runs.map((r) => h("option", { value: r.id, selected: r.id === chosen[x.id] }, runLabel(r)))) },
+      { label: "Start → final capital", cls: "num", cell: (x) => {
+          const r = x.runs.find((y) => y.id === chosen[x.id]);
+          return h("span", `${inr(r.starting_capital)} → `, h("span", { class: tone(r.final_capital - r.starting_capital) }, inr(r.final_capital)));
+        } },
+      { label: "CAGR", cls: "num", cell: (x) => pct(x.runs.find((y) => y.id === chosen[x.id]).cagr_pct, false) },
+      { label: "Nifty 200 CAGR", cls: "num", cell: (x) => { const sc = scores[chosen[x.id]];
+          return sc && !sc.error ? pct(sc.held_benchmark.annual_return * 100, false) : "—"; } },
+      { label: "Worst DD", cls: "num", cell: (x) => `${num(x.runs.find((y) => y.id === chosen[x.id]).max_drawdown_pct)}%` },
+      { label: "Sharpe", cls: "num", cell: (x) => num(x.runs.find((y) => y.id === chosen[x.id]).sharpe) },
+      { label: "Marks", cell: (x) => marksBadge(scores[chosen[x.id]]) },
+      { label: "Paper account", cell: (x) => x.accounts.length ? x.accounts.map((a) => h("a", { href: `#/accounts/${a}` }, a, " ")) : "—" },
+    ], withRuns));
+  }
+  function drawChart() {
+    const picked = withRuns.filter((x) => shown.has(x.id)).map((x) => ({ x, sc: scores[chosen[x.id]] }))
+      .filter((p) => p.sc && !p.sc.error && p.sc.curve);
+    if (!picked.length) { clear(chartHolder, h("p.muted", "Tick strategies in the Chart column to draw them.")); return; }
+    const dates = [...new Set(picked.flatMap((p) => p.sc.curve.dates))].sort();
+    const series = picked.slice(0, 6).map((p, i) => {
+      const base = p.sc.curve.strategy[0];
+      const at = Object.fromEntries(p.sc.curve.dates.map((d, k) => [d, (p.sc.curve.strategy[k] / base) * 100]));
+      return { name: p.x.title.length > 40 ? p.x.title.slice(0, 38) + "…" : p.x.title, values: dates.map((d) => at[d] ?? null), cls: SERIES[i] };
+    });
+    const firsts = [...new Set(picked.map((p) => p.sc.curve.dates[0]))];
+    const longest = picked.reduce((a, p) => (p.sc.curve.dates.length > a.sc.curve.dates.length ? p : a));
+    const bAt = Object.fromEntries(longest.sc.curve.dates.map((d, k) => [d, (longest.sc.curve.benchmark[k] / longest.sc.curve.benchmark[0]) * 100]));
+    series.push({ name: `Nifty 200 with dividends (from ${day(longest.sc.curve.dates[0])})`, values: dates.map((d) => bAt[d] ?? null), cls: "bench" });
+    clear(chartHolder,
+      firsts.length > 1 ? h("p.small.warn", "The runs start on different days; each line starts at 100 on its own first day. Compare CAGR and the marks, not the end of the lines.") : null,
+      picked.length > 6 ? h("p.small.muted", "Only the first six ticked strategies are drawn.") : null,
+      lineChart(dates, series, { money: false, height: 260 }));
+  }
+  el.append(card(null, tableHolder), card("Growth of 100 (log-free, each from its own first day)", chartHolder));
+  const others = list.filter((x) => !x.runs.length);
+  if (others.length) el.append(card("Without a backtest", h("ul", others.map((x) => h("li", h("a", { href: `#/strategies/${x.id}` }, x.title))))));
+  drawTable(); clear(chartHolder, h("p.muted", "Scoring…"));
+  await scoreAll();
+  drawTable(); drawChart();
+  return "Strategies";
+}
+
+async function strategyPage(el, id) {
+  const q = new URLSearchParams(location.hash.split("?")[1] || "");
+  const d = await get(`/api/strategies/${encodeURIComponent(id)}${q.get("run") ? `?run=${encodeURIComponent(q.get("run"))}` : ""}`);
+  const run = d.runs.find((r) => r.id === d.run);
+  const sc = d.score;
+  el.append(h("div.spread", h("h1", d.title), h("span.row",
+    badge(d.kind === "ranking" ? "ranking rules" : "contract", "accent"), d.bar ? badge(d.bar) : null, d.variant ? badge(d.variant) : null)));
+  el.append(h("section.grid2",
+    card("Where it comes from", h("ul.attention",
+      h("li", h("b", "Paper: "), d.paper ? h("a", { href: `#/papers/${d.paper.id}` }, d.paper.title) : h("span.muted", "none recorded")),
+      h("li", h("b", "Spec: "), d.spec_id ? h("a", { href: `#/specs/${d.spec_id}` }, "the approved spec and its review sheet") : h("span.muted", d.spec_note || "none")),
+      d.components.length ? h("li", h("b", "Made of: "), d.components.map((c) => h("a", { href: `#/strategies/${c}` }, c, " "))) : null,
+      h("li", h("b", "Rules file: "), h("span.mono.small", d.file)),
+      d.sources.length ? h("li", h("b", "Sources: "), h("ul", d.sources.map((x) => h("li.small", x)))) : null)),
+    card("Paper trading (forward exam)", d.account_facts.length ? d.account_facts.map((f) => h("div",
+      h("div.spread", h("a", { href: `#/accounts/${f.account}` }, h("b", f.account)), f.frozen ? badge("frozen", "bad") : badge("simulated", "warn")),
+      f.error ? h("p.bad", f.error) : [
+        h("p.mono", `${inr(f.starting_capital)} → ${inr(f.value)} `, h("span", { class: tone(f.return_since_start_pct) }, pct(f.return_since_start_pct)),
+          f.gap_to_benchmark_pct !== undefined ? ` · gap to ${f.benchmark_label}: ${pct(f.gap_to_benchmark_pct)}` : ""),
+        h("p.small", `Started ${day(f.start)} · exam day ${f.exam_day ?? "—"} · next review ${day(f.next_review)}`),
+        f.exam_checkpoints ? h("p.small.muted", "Checkpoints: ", Object.entries(f.exam_checkpoints).map(([k, v]) =>
+          `${k.replace("_", " ")} ${day(v)}${parseInt(k) === d.exam.verdict_months ? " (the verdict)" : ""}`).join(" · ")) : null,
+        h("p.small.muted", `Judged on the same four marks against ${d.exam.benchmark || "the benchmark"}; early checkpoints are progress reports, not conclusions (${d.exam.source}).`)]))
+      : h("p.muted", "No paper account runs this strategy."))));
+
+  if (!run) {
+    el.append(card("Backtests", h("p.muted", "This strategy has not been backtested yet.")));
+  } else {
+    el.append(h("div.spread", h("h2", "Evidence"), h("label.row.small.muted", "Run ",
+      h("select", { onchange: (e) => go(`/strategies/${id}?run=${e.target.value}`) },
+        d.runs.map((r) => h("option", { value: r.id, selected: r.id === d.run }, runLabel(r)))))));
+    if (sc?.error) el.append(h("section.panel", h("p.warn", `Not scored against the protocol: ${sc.error}`)));
+    el.append(h("section.stats.five",
+      stat(inr(run.starting_capital), "starting capital"),
+      stat(inr(run.final_capital), `final capital · ${run.case}`, tone(run.final_capital - run.starting_capital)),
+      stat(pct(run.cagr_pct, false), "CAGR"),
+      stat(`${num(run.max_drawdown_pct)}%`, "worst drawdown"),
+      stat(num(run.sharpe), "Sharpe ratio")));
+    if (sc && !sc.error) {
+      const row = (label, key, isPct = true) => ({ label, a: sc.strategy[key], b: sc.held_benchmark[key], isPct });
+      const rows = [row("Yearly return", "annual_return"), row("Volatility", "volatility"), row("Sharpe ratio", "sharpe_ratio", false),
+        row("Worst drawdown", "max_drawdown"), row("Return / drawdown", "return_over_drawdown", false)];
+      const fmt = (v, isPct) => v === null || v === undefined ? "—" : isPct ? `${(v * 100).toFixed(2)}%` : v.toFixed(2);
+      el.append(h("section.grid2",
+        card(`Pass marks · ${sc.passed} of ${sc.out_of}`, h("ul.attention", sc.marks.map((m) =>
+          h("li", badge(m.passed === null ? "not computed" : m.passed ? "pass" : "fail", MARK_TONE(m)), m.mark))),
+          h("p.small.muted", `Protocol ${sc.protocol}; periods touched: ${sc.periods.join(", ") || "none"}. Case ${sc.case}.`)),
+        card(`Against ${sc.benchmark} (held from the same capital)`,
+          table([
+            { label: "", cell: (r) => r.label },
+            { label: "Strategy", cls: "num", cell: (r) => r.money ? inr(sc.final_capital) : fmt(r.a, r.isPct) },
+            { label: sc.benchmark, cls: "num", cell: (r) => r.money ? inr(sc.benchmark_final_capital) : fmt(r.b, r.isPct) },
+          ], [...rows, { label: "Final capital", money: true }]),
+          h("p.small.muted", sc.benchmark_note))));
+      el.append(card("Equity against the benchmark", lineChart(sc.curve.dates, [
+        { name: `strategy · ${sc.case}`, values: sc.curve.strategy }, { name: `${sc.benchmark} (same capital)`, values: sc.curve.benchmark, cls: "bench" }])));
+    }
+    el.append(card(`All runs · ${d.runs.length}`, table([
+      { label: "Run", cell: (r) => h("a.mono", { href: `#/strategies/${id}?run=${r.id}` }, r.id, r.id === d.run ? " ◂" : "") },
+      { label: "Period", cls: "num", cell: (r) => `${r.first_day} → ${r.last_day}` },
+      { label: "Costs", cell: (r) => h("span.small", r.cost_profile || "—") },
+      { label: "Final capital", cls: "num", cell: (r) => h("span", { class: tone(r.final_capital - r.starting_capital) }, inr(r.final_capital)) },
+      { label: "CAGR", cls: "num", cell: (r) => pct(r.cagr_pct, false) },
+      { label: "Worst DD", cls: "num", cell: (r) => `${num(r.max_drawdown_pct)}%` },
+      { label: "Report", cell: (r) => h("a", { href: `#/backtests/${r.id}` }, "open") },
+    ], d.runs)));
+  }
+  el.append(card("Rules (read only: they change in the file, never here)", h("pre.markdown", d.rules)));
+  return d.title.length > 26 ? d.title.slice(0, 24) + "…" : d.title;
+}
+
+export const PAGES = { strategies, strategy: strategyPage, pipeline, papers, paper, spec, backtests, backtest, contract, accounts, account, reviews, audit, system };
