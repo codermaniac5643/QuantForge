@@ -52,3 +52,11 @@ AI_Agents/
 prices_data/
 outputs/
 auth_data/
+
+# Front-end packages (npm)
+node_modules/
+node_modules
+
+# The React app build and Hallmark screenshots
+web/ui/dist/
+.hallmark/shots/

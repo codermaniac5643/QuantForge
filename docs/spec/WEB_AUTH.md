@@ -1,7 +1,7 @@
 # Web sign-in (JWT)
 
 **Document:** `docs/spec/WEB_AUTH.md`
-**Updated:** 2026-12-10
+**Updated:** 2026-12-12
 **Code:**
 - `src/quantforge/auth/service.py` (rules)
 - `src/quantforge/web/auth.py` (web checks)
@@ -18,7 +18,17 @@ quantforge auth add-user <name>      # asks for the password twice (at least 12 
 quantforge serve                     # http://127.0.0.1:8765/ sends you to /signin/, then the app at /app/
 ```
 
-There is no sign-up page. Users are made only from the command line, and passwords are only ever typed at a hidden prompt, never passed as arguments, so they never land in the shell history.
+Users are made from the command line, where passwords are only ever typed at a hidden prompt (never passed as arguments, so they never land in the shell history), or on the sign-up side of the sign-in page.
+
+## Sign-up (added 2026-12-12)
+
+- **On or off:** `allow_signup` in `config/auth.json`. It is on in this checkout. When the setting is missing it is off, and `POST /api/auth/signup` answers 403.
+- **Same rules as the command line:** 3-64 characters of `a-z 0-9 . _ -`, a password of at least `min_password_length`, not the username, and no taken names (409).
+- **Capped:** at most `signups_per_hour` new web accounts an hour (20 here, my pick; change it in the config). Past that the answer is 429.
+- **Same request checks as sign-in:** JSON only, no other site's Origin, at most 10 kB.
+- **Then signed in:** a successful sign-up sets the same cookies as sign-in.
+- **Logged:** each one is a `user_added` event with the detail `web sign-up`.
+- **No email:** accounts have no email column, so the form asks only for a username and the password twice.
 
 ## Decisions (owner, 2026-12-10)
 
@@ -71,15 +81,17 @@ There is no sign-up page. Users are made only from the command line, and passwor
 
 | Route | Access |
 |---|---|
-| `GET /signin/` | Public: the sign-in page |
+| `GET /signin/` | Public: the sign-in and sign-up page (`web/signin/`, with its own script and fonts, since inline scripts are refused) |
 | `POST /api/auth/login` | Public: `{username, password}`; sets the cookies |
+| `POST /api/auth/signup` | Public, refused unless `allow_signup`: `{username, password}`; makes the user and sets the cookies |
+| `GET /api/auth/options` | Public: `{signup, min_password_length}`, which the page reads |
 | `POST /api/auth/logout` | Signed in, with CSRF; ends the session and clears the cookies |
 | `GET /api/auth/me` | Signed in: `{username, expires_at}` |
 | Everything else | Signed in. APIs answer 401; pages redirect to `/signin/?next=<page>`, and `next` may only be a path on this server |
 
 ## Tests
 
-`tests/auth/test_auth.py` (31 tests) covers:
+`tests/auth/test_auth.py` (36 tests) covers:
 - hashing, username and password rules
 - the lockout, using a clock the test moves
 - each way a session ends
@@ -87,6 +99,7 @@ There is no sign-up page. Users are made only from the command line, and passwor
 - the append-only trigger and the secret file's permissions
 - the host check, cookie flags, CSRF, Bearer tokens, a copied cookie after sign-out, and redirect safety
 - the CLI with a hidden prompt
+- sign-up: off by default, the command-line rules, cookies and the event, the hourly cap, and the page loading its own script and fonts
 
 **Browser check (2026-12-10),** run against the test database:
 - opening the chart page → sign-in → back to the same chart

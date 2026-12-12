@@ -14,7 +14,21 @@ quantforge prices show       # the stored prices, change from the previous close
 quantforge prices lookup RELIANCE   # an NSE symbol's Upstox instrument key
 ```
 
+`run` ends by itself once no session is left today (after the 15:30 close, or all day on a weekend or holiday), so nothing idles overnight. Started on a closed day it prints when the next session begins and exits without a token check, a download or a connection. Started before the open on a trading day it waits for 09:00. `--keep-waiting` gives the old behaviour: sleep through the closed hours and carry on the next trading day.
+
 `run` accepts `--symbol X` (repeatable, extra stocks to watch), `--ignore-hours` (connect with the market closed; a test) and `--seconds N` (stop after N seconds; a test).
+
+## Starting it automatically
+
+`deploy/com.quantforge.prices.plist` is a macOS launchd job that runs `quantforge prices run` at 08:55 Monday to Friday. The run exits at the close or at once on a holiday, so the Mac does not keep a process alive. Upstox tokens end every morning and the login needs you to approve it in a browser, so the job only works after `prices login` that morning; with an expired token it stops with the message in `prices_data/run.log`.
+
+```bash
+cp deploy/com.quantforge.prices.plist ~/Library/LaunchAgents/
+launchctl load ~/Library/LaunchAgents/com.quantforge.prices.plist      # start using it
+launchctl unload ~/Library/LaunchAgents/com.quantforge.prices.plist    # stop using it
+```
+
+Where the hours and holidays come from: the 09:00 and 15:30 India times are `session` in `config/prices.json` (the NSE session is 09:15 to 15:30; the feed connects at 09:00 for the pre-open). Holidays are Upstox's published list, saved in `market_data/calendar/holidays.json` by `quantforge backtest paper update`; it covers the current year, so after the new year's list is published run `paper update` once, and until then weekdays count as trading days. Special sessions on a holiday (Muhurat trading) are not handled.
 
 ## Setup (once)
 
@@ -45,4 +59,4 @@ Everything adjustable is in `config/prices.json`. `prices/MarketDataFeed.proto` 
 - **Symbols without a key.** A held symbol Upstox no longer lists (a renamed or delisted stock) is reported and skipped, not an error.
 - **Staleness.** A price older than `stale_after_seconds` (60) is flagged STALE in `show` and `status`; a dashboard must show it as such, not as a live number.
 - **Security.** The login server listens on 127.0.0.1 only and accepts one request with the right path and `state`; error messages never repeat the secret, the code or Upstox's reply body.
-- **Not yet seen live:** the 15:30 close ending a session on its own, and the next-morning login and restart. A long unattended run has not been tried.
+- **Not yet seen live:** the 15:30 close ending a session and then the whole run on its own, and the scheduled start. The logic is tested with fakes; the first real trading day will show it.

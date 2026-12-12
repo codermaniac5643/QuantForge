@@ -1,0 +1,22 @@
+{
+    "timezone": "Asia/Kolkata",
+    "update": {
+        "at": "07:30",
+        "weekdays": [1, 2, 3, 4, 5],
+        "retry_minutes": 60,
+        "max_attempts": 5,
+        "timeout_seconds": 7200,
+        "note": "Tuesday to Saturday morning (0 is Monday): the previous day's NSE files are out by then."
+    },
+    "note": {
+        "write_after_update": true,
+        "with_model": false,
+        "note": "Facts only by default: no model call, no cost. Set with_model to true to add the paragraph the model writes."
+    },
+    "feed": {
+        "start_at": "08:55",
+        "retry_minutes": 20,
+        "max_attempts": 3
+    },
+    "tick_seconds": 30
+}

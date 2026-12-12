@@ -49,12 +49,13 @@ def create_sources(root: Path, accounts_dir: Path | None = None):
 def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings | None = None,
                accounts_dir: Path | None = None, outputs_dir: Path | None = None,
                auth: AuthService | None = None, extra_hosts: set[str] = frozenset(),
-               backend=None) -> FastAPI:
+               backend=None, app_dir: Path | None = None, production=None, scheduler=None) -> FastAPI:
     settings = settings or load_chart_settings(root / "config")
     data_dir = data_dir or root / "market_data"
     accounts_dir = accounts_dir or _accounts_dir(root)
     outputs_dir = outputs_dir or root / "outputs" / "charts"
     web_dir = root / "web" / "charts"
+    app_dir = app_dir or root / "web" / "ui" / "dist"
     bars_store = store.ChartStore(data_dir, settings)
     watch_file = store.folder(data_dir, settings) / "watchlists.json"
     cache: dict[str, object] = {}
@@ -64,23 +65,38 @@ def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings
 
     # Added first, so it runs after no_cache below (the last middleware added runs first): every
     # response, refusals included, still gets the no-store and nosniff headers.
-    web_auth.install(app, auth or build_service(root), root / "web" / "signin", extra_hosts)
+    hosts = set(extra_hosts) | ({production.host} if production else set())
+    web_auth.install(app, auth or build_service(root), root / "web" / "signin", hosts,
+                     secure_cookies=production is not None)
 
     from quantforge.web import api as web_api
 
-    web_api.install(app, backend or web_api.default_backend(root, accounts_dir))
+    chosen = backend or web_api.default_backend(root, accounts_dir)
+    if production is not None:
+        import os
+
+        from quantforge.web import upstox_login
+
+        chosen.upstox_web_login = os.environ.get("UPSTOX_REDIRECT_URI", "").endswith("/prices/callback")
+        upstox_login.install(app, chosen)
+    if scheduler is not None:
+        chosen.scheduler = scheduler
+    web_api.install(app, chosen)
 
     @app.middleware("http")
     async def no_cache(request: Request, call_next):
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
+        # The app shows the chart page in a frame, so /charts/ may be framed by this server; nothing else may be framed.
+        framed = request.url.path.startswith("/charts/")
+        response.headers["X-Frame-Options"] = "SAMEORIGIN" if framed else "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
         # Scripts only from this server, never inline; the chart code sets inline styles.
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
-            "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+            "object-src 'none'; base-uri 'none'; form-action 'self'; "
+            + ("frame-ancestors 'self'" if framed else "frame-ancestors 'none'"))
         return response
 
     def known() -> dict[str, dict]:
@@ -229,5 +245,12 @@ def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings
         return HTMLResponse(html)
 
     app.mount("/charts", StaticFiles(directory=web_dir), name="charts")
-    app.mount("/app", StaticFiles(directory=root / "web" / "app", html=True), name="app")
+    if (app_dir / "index.html").is_file():
+        app.mount("/app", StaticFiles(directory=app_dir, html=True), name="app")
+    else:
+        @app.get("/app/", include_in_schema=False)
+        def app_not_built() -> HTMLResponse:
+            return HTMLResponse("<!doctype html><title>QuantForge</title><p>The web app is not built yet. "
+                                "Run <code>npm install</code> and <code>npm run ui:build</code>, then reload.</p>",
+                                status_code=503)
     return app

@@ -2,21 +2,29 @@
 
 **Document:** `docs/spec/WEB_APP.md`
 **Updated:** 2026-12-11
-**Code:** `src/quantforge/web/api.py`, `src/quantforge/web/jobs.py`, `web/app/`, `src/quantforge/backtesting/paper_review.py`
-**Design:** `docs/design/` (layout and colours from `App.dc.html`; the page list in [FRONTEND_PAGES.md](../design/FRONTEND_PAGES.md))
+**Code:** `src/quantforge/web/api.py`, `src/quantforge/web/jobs.py`, `web/ui/` (React), `src/quantforge/backtesting/paper_review.py`
+**Design:** Aurora glass (`docs/design/A · Aurora glass (light, violet–pink)-html.zip`), built with Astryx components and the theme in `web/ui/src/themes/aurora/`; the page list in [FRONTEND_PAGES.md](../design/FRONTEND_PAGES.md)
 
 ```bash
+npm install               # once
+npm run ui:build          # after every change under web/ui/ → web/ui/dist/
 quantforge serve          # http://127.0.0.1:8765/ → sign in → /app/
+npm run ui:dev            # while editing: http://127.0.0.1:5199/app/, API calls go to the running server
 ```
 
-Every page and API needs a sign-in ([WEB_AUTH.md](WEB_AUTH.md)), and every change also needs the CSRF header. The server listens on 127.0.0.1 only. The pages are plain JavaScript modules served by the same server. There is no build step, no inline script, and nothing is loaded from the internet (the fonts are in `web/app/fonts/`, with their licence).
+Every page and API needs a sign-in ([WEB_AUTH.md](WEB_AUTH.md)), and every change also needs the CSRF header. The server listens on 127.0.0.1 only and serves the built app from `web/ui/dist/` (git-ignored); without a build, `/app/` says how to make one and `quantforge serve` warns. The app is React with Astryx components, built by Vite. There is no inline script, and nothing is loaded from the internet (the fonts are in `web/ui/src/fonts/`, with their licence).
+
+The app is built for many users: the navbar shows who is signed in, and the Plans page (`#/plans`) holds the plan and, later, payment. Today every signed-in user sees the same data; plans and payment are not built yet.
 
 ## Pages
 
 | Page | Address | What it shows | What you can do |
 |---|---|---|---|
-| Pipeline | `#/` | Paper → spec → contract → backtest → paper account columns; total paper money, orders waiting, alerts, data age; what needs attention; all accounts against Nifty 200 | — |
-| Papers | `#/papers` | Every paper with its step (imported, downloaded, processed, extracted, under review, approved, rejected) | Import an arXiv id; upload a PDF |
+| Overview | `#/` | Total simulated money, each account, where the strategies stand, the agent's note | Ask the agent |
+| Import a paper | `#/papers/import` | — | Upload a PDF; import an arXiv id |
+| Papers | `#/papers` | Every paper with its step (imported, downloaded, processed, extracted, under review, approved, rejected) | Filter by step |
+| Pipeline | `#/pipeline` | Paper → spec → contract → backtest → paper account columns, with counts | — |
+| Jobs | `#/jobs` | Imports, downloads, processing and extractions, running or done | — |
 | One paper | `#/papers/<id>` | Its steps, specs and jobs | Download, process (free); extract (**paid**, asks first) |
 | Spec | `#/specs/<id>` | Checklist and the full review sheet (rules, formulas, evidence, flags) | Approve (you tick that you compared every formula with the PDF) or reject with notes |
 | Strategies | `#/strategies` | Every strategy side by side: start → final capital, CAGR against Nifty 200's, worst drawdown, Sharpe, the four pass marks, its paper account; a growth-of-100 chart of the ticked rows. Each row starts on its newest run | Pick the run per row; tick rows for the chart |
@@ -24,12 +32,15 @@ Every page and API needs a sign-in ([WEB_AUTH.md](WEB_AUTH.md)), and every chang
 | Backtests | `#/backtests`, `#/backtests/<run>` | Every run: each case's first-day value, final capital, CAGR, worst drawdown; the curve and `report.md` | — |
 | Contract | `#/contracts/<name>` | The contract JSON, read only | — |
 | Paper trading | `#/accounts`, `#/accounts/<id>` | Value, return, gap to Nifty 200, holdings with live prices, every fill (each links to its chart), notes, review decisions, settings | Freeze or unfreeze, with a reason |
+| Replays | `#/replays`, `#/replays/<id>` | Past periods stepped through day by day on that period's prices (ledgers in `paper_accounts/_replays/`), always tagged "Simulated, from <date>" with the full explanation on hover. Kept out of the totals, the review list, the agent's facts and the forward exam; read only | — |
 | Review day | `#/reviews` | Each account's waiting list: sell, trim, buy, add or keep per share, the totals, the fill day and the deadline; the agent's open requests | Approve the list; reject it (freezes the account); approve or reject the agent's requests |
+| Agent | `#/agent` | The daily note, today's model spend, the agent's open requests | Chat; approve or reject requests |
 | Audit log | `#/audit` | Agent and owner tool calls, sign-in events; searchable | — |
 | System | `#/system` | Price and chart data dates, newest live price, Upstox token age, agent spend, weekday holidays ahead | — |
-| Charts | `/charts/` | The white chart page ([CHARTS.md](CHARTS.md)) | — |
+| Plans | `#/plans` | The current (preview) plan, what plans will limit, the payment area (not built) | — |
+| Charts | `#/charts` (also `?symbol=`, `?trade=`) | The white chart page ([CHARTS.md](CHARTS.md)) inside the app, in a frame; also on its own at `/charts/`. Only `/charts/` may be framed, and only by this server | — |
 
-The right-hand panel holds the agent: today's note, waiting review lists and requests, and the chat. Each chat message is a model call and counts against the agent's daily limit.
+The navbar groups the pages: Research, Strategies, Paper trading and Agent open on hover; the account menu holds Plans, System and sign-out. Each chat message to the agent is a model call and counts against its daily limit.
 
 The pass marks come from `backtesting/research.py` (`score`), the same calculation `quantforge backtest evaluate` writes into `evaluation.md`. They use the run's main case and the testing protocol for its currency; a run whose currency has no protocol (the US Century reproduction) says so instead of showing marks.
 

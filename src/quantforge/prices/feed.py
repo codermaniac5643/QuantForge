@@ -209,16 +209,21 @@ async def run_forever(
     wait_for_session: Callable[[], object], sleep: Callable[[float], object],
     delay: float, max_failures: int, long_pause: float, stats: FeedStats,
     stop: Callable[[], bool] = lambda: False, log: Callable[[str], None] = lambda m: None,
+    done: Callable[[], bool] = lambda: False,
 ) -> None:
     """
     Keep sessions going through market hours. A dropped link is retried after `delay`;
     after `max_failures` in a row, wait `long_pause`. An expired token ends the run.
+    When `done()` is true outside market hours (no session is left today), the run ends
+    instead of waiting for the next one.
     """
     from quantforge.prices.auth import TokenExpired
 
     failures = 0
     while not stop():
         if not in_session():
+            if done():
+                return
             await wait_for_session()
             continue
         try:

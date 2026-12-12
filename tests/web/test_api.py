@@ -14,7 +14,7 @@ from quantforge.backtesting import paper, paper_review
 from quantforge.web.api import Backend
 from quantforge.web.jobs import JobQueue
 from quantforge.web.server import create_app
-from tests.conftest import TEST_USER, sign_in
+from tests.conftest import TEST_PASSWORD, TEST_USER, sign_in
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -73,12 +73,15 @@ def setup(auth_service, session_factory, tmp_path):
     accounts = tmp_path / "accounts"
     accounts.mkdir()
     folder = open_account(accounts)
+    built = tmp_path / "ui"
+    built.mkdir()
+    (built / "index.html").write_text('<div id="root"></div><script type="module" src="/app/assets/x.js"></script>')
     runtime, runner, cli = FakeRuntime(), FakeRunner(), FakeRunner()
     backend = Backend(root=root, accounts_dir=accounts, data_dir=tmp_path / "data", sessions=session_factory,
                       runtime=lambda: runtime, calendar=lambda: None, jobs=JobQueue(root, runner=runner), cli=cli,
                       today=lambda: date(2022, 1, 1))
     app = create_app(ROOT, data_dir=tmp_path / "data", accounts_dir=accounts, auth=auth_service,
-                     extra_hosts={"testserver"}, backend=backend)
+                     extra_hosts={"testserver"}, backend=backend, app_dir=built)
     client = TestClient(app)
     return SimpleNamespace(client=client, runtime=runtime, runner=runner, cli=cli, folder=folder,
                            backend=backend, root=root)
@@ -96,8 +99,68 @@ def test_every_app_route_needs_sign_in_and_changes_need_csrf(setup):
     token = web.headers.pop("X-CSRF-Token")
     assert web.post("/api/accounts/paper_test/freeze", json={"reason": "x"}).status_code == 403
     web.headers["X-CSRF-Token"] = token
-    assert web.get("/app/").status_code == 200 and "js/main.js" in web.get("/app/").text
+    assert web.get("/app/").status_code == 200 and "/app/assets/x.js" in web.get("/app/").text
     assert web.get("/", follow_redirects=False).headers["location"] == "/app/"
+
+
+def test_replays_are_labelled_and_kept_apart_from_live_accounts(setup):
+    web = setup.client
+    sign_in(web)
+    open_account(setup.folder.parent / "_replays", "replay_test")   # a stepped-through past period
+    assert [a["account"] for a in web.get("/api/accounts").json()] == ["paper_test"]
+    overview = web.get("/api/overview").json()
+    assert [a["account"] for a in overview["accounts"]] == ["paper_test"]
+    listed = web.get("/api/replays").json()
+    assert [a["account"] for a in listed] == ["replay_test"]
+    assert listed[0]["replay"] is True and listed[0]["replay_from"] == "2021-12-30"
+    detail = web.get("/api/replays/replay_test").json()
+    assert detail["facts"]["replay"] is True and detail["review"] is None and detail["decisions"] == []
+    assert all(h["live"] is None for h in detail["holdings"])
+    # A replay is not a live account: nothing in the live routes reaches it, and nothing changes it.
+    assert web.get("/api/accounts/replay_test").status_code == 404
+    assert web.post("/api/accounts/replay_test/freeze", json={"reason": "x"}).status_code == 404
+    assert web.get("/api/replays/paper_test").status_code == 404
+    assert [r["orders"] for r in web.get("/api/reviews").json()["accounts"] if r["account"] == "replay_test"] == []
+
+
+def test_a_hosted_copy_answers_only_its_own_name_and_sets_secure_cookies(setup, auth_service, tmp_path):
+    from quantforge.web.production import Production
+
+    hosted = create_app(ROOT, data_dir=tmp_path / "data", accounts_dir=setup.folder.parent, auth=auth_service,
+                        backend=setup.backend, app_dir=tmp_path / "ui",
+                        production=Production("qf.example.com", 10000, None, None))
+    web = TestClient(hosted, base_url="https://qf.example.com")
+    done = web.post("/api/auth/login", json={"username": TEST_USER, "password": TEST_PASSWORD},
+                    headers={"origin": "https://qf.example.com"})
+    assert done.status_code == 200
+    cookies = done.headers.get_list("set-cookie")
+    assert len(cookies) == 2 and all("Secure" in c for c in cookies)
+    assert any("HttpOnly" in c and "qf_session" in c for c in cookies)
+    other = TestClient(hosted, base_url="https://evil.example.org")
+    assert other.get("/api/overview").status_code == 400            # unknown host
+    # the local copy still sets no Secure flag, which would stop a browser sending it over plain http
+    local = setup.client.post("/api/auth/login", json={"username": TEST_USER, "password": TEST_PASSWORD})
+    assert all("Secure" not in c for c in local.headers.get_list("set-cookie"))
+
+
+def test_only_the_chart_page_may_be_framed_and_only_by_this_server(setup):
+    sign_in(setup.client)
+    charts = setup.client.get("/charts/")
+    assert charts.headers["x-frame-options"] == "SAMEORIGIN"
+    assert "frame-ancestors 'self'" in charts.headers["content-security-policy"]
+    for path in ("/app/", "/api/accounts"):
+        page = setup.client.get(path)
+        assert page.headers["x-frame-options"] == "DENY", path
+        assert "frame-ancestors 'none'" in page.headers["content-security-policy"], path
+
+
+def test_app_page_says_how_to_build_when_the_build_is_missing(auth_service, session_factory, tmp_path):
+    app = create_app(ROOT, data_dir=tmp_path / "data", accounts_dir=tmp_path, auth=auth_service,
+                     extra_hosts={"testserver"}, app_dir=tmp_path / "missing")
+    web = TestClient(app)
+    sign_in(web)
+    page = web.get("/app/")
+    assert page.status_code == 503 and "npm run ui:build" in page.text
 
 
 def test_overview_and_account_detail(setup):

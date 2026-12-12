@@ -10,6 +10,8 @@ Sign-in for the local web page.
                  so a copied token stops working at once.
     lockout   -> after `max_failed_attempts` wrong passwords in a row, the user is locked for
                  `lock_minutes`; while locked, the password is not even checked.
+    sign-up   -> only when `allow_signup` is on: the same username and password rules as the
+                 command line, at most `signups_per_hour` new accounts an hour, then signed in.
 
 The signing secret is a random file (mode 600, git-ignored), made on first use. Deleting it
 signs everyone out. Every sign-in, failure, lock, sign-out and user change is written to the
@@ -31,12 +33,13 @@ import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from quantforge.database.models.auth import WebAuthEventRecord, WebSessionRecord, WebUserRecord
 
 ALGORITHM = "HS256"
+WEB_SIGNUP = "web sign-up"
 USERNAME_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789._-")
 
 
@@ -53,6 +56,8 @@ class AuthSettings(BaseModel):
     session_cookie: str
     csrf_cookie: str
     allowed_hosts: list[str]
+    allow_signup: bool = False
+    signups_per_hour: int = Field(default=20, ge=1)
 
 
 def load_auth_settings(config_dir: Path) -> AuthSettings:
@@ -121,7 +126,7 @@ class AuthService:
         self._hasher = PasswordHasher()
         self._dummy_hash = self._hasher.hash(secrets.token_hex(16))   # same work for unknown users
 
-    # ── users (command line only) ────────────────────────────────────────────
+    # ── users (command line; sign_up is the web route) ──────────────────────────────────────────────────────────────────
 
     def check_username(self, username: str) -> str:
         name = username.strip().lower()
@@ -137,7 +142,7 @@ class AuthService:
         if password.strip().lower() == username.lower():
             raise AuthError("the password must not be the username", 400)
 
-    def add_user(self, username: str, password: str) -> None:
+    def add_user(self, username: str, password: str, detail: str | None = None) -> None:
         name = self.check_username(username)
         self.check_password(password, name)
         with self._sessions() as db:
@@ -146,8 +151,23 @@ class AuthService:
             now = self._clock()
             db.add(WebUserRecord(username=name, password_hash=self._hasher.hash(password), created_at=now,
                                  password_changed_at=now))
-            self._event(db, name, "user_added")
+            self._event(db, name, "user_added", detail)
             db.commit()
+
+    def sign_up(self, username: str, password: str, user_agent: str | None = None) -> SignIn:
+        """A new account made from the web page, then signed in. Refused when sign-up is off
+        or when `signups_per_hour` accounts were already made from the web in the last hour."""
+        if not self.settings.allow_signup:
+            raise AuthError("sign-up is turned off: ask the owner to add you", 403)
+        since = self._clock() - timedelta(hours=1)
+        with self._sessions() as db:
+            recent = db.scalar(select(func.count()).select_from(WebAuthEventRecord).where(
+                WebAuthEventRecord.event == "user_added", WebAuthEventRecord.detail == WEB_SIGNUP,
+                WebAuthEventRecord.at > since))
+        if (recent or 0) >= self.settings.signups_per_hour:
+            raise AuthError("too many new accounts in the last hour: try again later", 429)
+        self.add_user(username, password, detail=WEB_SIGNUP)
+        return self.sign_in(username, password, user_agent)
 
     def set_password(self, username: str, password: str) -> int:
         """New password; every open session of the user is ended. Returns how many were ended."""

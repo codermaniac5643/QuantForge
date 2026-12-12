@@ -34,6 +34,11 @@ class MarketClock:
         now = self.now()
         return self.trading_day(now.date()) and self._session.connect_from <= now.time() <= self._session.close_at
 
+    def finished_for_today(self) -> bool:
+        """No session is left today: a weekend or holiday, or the close has passed."""
+        now = self.now()
+        return not self.trading_day(now.date()) or now.time() > self._session.close_at
+
     def next_start(self) -> datetime:
         now = self.now()
         for offset in range(0, 15):

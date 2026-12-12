@@ -98,6 +98,6 @@ These differed, as chosen:
 
 Every route needs a sign-in, and changes need the CSRF token ([WEB_AUTH.md](WEB_AUTH.md)). Symbols are only looked up in the manifest, so no file path ever comes from the browser. Every response is sent with `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
 
-## Not built yet
+## Inside the app
 
-- Showing the chart page inside the main dashboard, once the main frontend is built (owner's decision, 2026-12-10).
+The app shows this page at `/app/#/charts` (and `#/charts?symbol=X`, `?trade=<id>`) in a frame under its navbar; share links across the app open it there. Inside the app the page hides its own user name and sign-out, which the navbar already has. `/charts/` is the only path that may be framed, and only by this server (`X-Frame-Options: SAMEORIGIN`, `frame-ancestors 'self'`); every other page refuses all frames.

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Starts the live price feed on weekday mornings. `quantforge prices run` ends by itself after the 15:30
+     close, and does nothing at all on a holiday, so no process idles overnight or on a weekend.
+     The Mac's clock must be on India time, or change the Hour below. Install: see docs/spec/LIVE_PRICES.md. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.quantforge.prices</string>
+    <key>WorkingDirectory</key>
+    <string>/Users/kushalkr/Desktop/QuantForge</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Library/Frameworks/Python.framework/Versions/3.13/bin/quantforge</string>
+        <string>prices</string>
+        <string>run</string>
+    </array>
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>55</integer></dict>
+        <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>55</integer></dict>
+        <dict><key>Weekday</key><integer>3</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>55</integer></dict>
+        <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>55</integer></dict>
+        <dict><key>Weekday</key><integer>5</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>55</integer></dict>
+    </array>
+    <key>StandardOutPath</key>
+    <string>/Users/kushalkr/Desktop/QuantForge/prices_data/run.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/kushalkr/Desktop/QuantForge/prices_data/run.log</string>
+</dict>
+</plist>

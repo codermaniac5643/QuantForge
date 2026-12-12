@@ -1,0 +1,19 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: Aurora glass (by request, docs/design/A · Aurora glass (light, violet–pink)-html.zip)
+ * paper: #F4F0FB under violet, pink and mint washes · accent: #6D4AFF to #D9477E · display: Plus Jakarta Sans · body: Plus Jakarta Sans, JetBrains Mono for figures
+ * nav: floating glass top bar, five destinations · signature: the total of the simulated money, set huge in the violet-to-pink fade · states: loading, empty, error, full
+ * axes: pale-wash/sans/violet-pink · posture: dashboard · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P3 H4 E4 S4 R3 V4 · weakest: P, the overview argues one thing (money is simulated, the exam decides) and says it in the band */
+/* Hallmark · waive 39b · the Ask the agent field box stands 44px tall · Astryx draws the field's border and hit area on that box around a bare 24px input */
+/* Hallmark · dismissed 40 · Review list label is white on #5B3FD6 to #B8336A, 6.9:1 and 5.3:1 at the two ends */
+/* Hallmark · dismissed F25 · on a phone every data table pins the column that names the row and scrolls the rest sideways inside its panel */
+/* Hallmark · dismissed F17 · the squeezed text is the Chart check box's hidden label, read only by screen readers */
+/* Hallmark · answered F19 · 500 comes only from Astryx tokens for the marks; the page itself uses 400, 600 and 700 */
+/* Tokens live in the Astryx theme (themes/aurora/auroraTheme.ts), which is this app's declared theme block. */
+@import '@astryxdesign/core/reset.css';
+@import '@astryxdesign/core/astryx.css';
+@import './fonts.css';
+
+html,
+body {
+  overflow-x: clip;
+}

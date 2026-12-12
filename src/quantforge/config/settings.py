@@ -1,7 +1,7 @@
 # src/quantforge/config/settings.py
 
 from pydantic_settings import BaseSettings
-from pydantic import Field
+from pydantic import Field, field_validator
 
 class Settings(BaseSettings):
     """
@@ -14,6 +14,12 @@ class Settings(BaseSettings):
         ...,
         description="PostgreSQL connection string",
     )
+
+    @field_validator("database_url")
+    @classmethod
+    def _driver_name(cls, value: str) -> str:
+        # Hosts (Render, Heroku) hand out "postgres://", which SQLAlchemy 2 no longer accepts.
+        return "postgresql://" + value[len("postgres://"):] if value.startswith("postgres://") else value
 
     # --- LLM ---
     openrouter_api_key: str = Field(

@@ -287,3 +287,34 @@ def test_the_session_works_over_a_real_websocket():
     last = {t.key: t.ltp for batch in stored for t in batch}
     assert last == {"NSE_INDEX|Nifty 200": 24000.5, "NSE_EQ|A": 102.0}
     assert stats.skipped_messages == 1 and b"NSE_EQ|A" in received[0]
+
+
+def test_the_run_ends_when_no_session_is_left_today_instead_of_waiting_for_tomorrow():
+    waited = []
+
+    async def wait_for_session():
+        waited.append(1)
+
+    run(feed.run_forever(make_session=None, in_session=lambda: False, wait_for_session=wait_for_session,
+                         sleep=None, delay=0, max_failures=1, long_pause=0, stats=feed.FeedStats(),
+                         done=lambda: True))
+    assert waited == []
+
+
+def test_before_the_open_it_still_waits_for_today_s_session():
+    answers = iter([False, False])     # not open, and today's session is still to come
+    calls = {"waits": 0}
+
+    async def wait_for_session():
+        calls["waits"] += 1
+
+    state = {"stop": False}
+
+    async def fake_wait():
+        await wait_for_session()
+        state["stop"] = True
+
+    run(feed.run_forever(make_session=None, in_session=lambda: False, wait_for_session=fake_wait,
+                         sleep=None, delay=0, max_failures=1, long_pause=0, stats=feed.FeedStats(),
+                         stop=lambda: state["stop"], done=lambda: next(answers)))
+    assert calls["waits"] == 1

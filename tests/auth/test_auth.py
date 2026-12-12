@@ -26,7 +26,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class Clock:
     def __init__(self) -> None:
-        self.now = datetime(2026, 12, 10, 9, 0, tzinfo=timezone.utc)
+        # Starts at the real time: PyJWT checks expiry against the real clock, so a fixed
+        # date here makes every token look expired once that date is 12 hours past.
+        self.now = datetime.now(timezone.utc).replace(microsecond=0)
 
     def __call__(self) -> datetime:
         return self.now
@@ -230,6 +232,65 @@ def test_sign_in_sets_strict_http_only_cookies(web):
     assert "HttpOnly" not in csrf and "SameSite=strict" in csrf
     assert web.get("/api/auth/me").json()["username"] == TEST_USER
     assert web.get("/charts/").status_code == 200
+
+
+@pytest.fixture
+def open_web(auth_service, tmp_path):
+    """The web app with sign-up turned on, at most 2 new accounts an hour."""
+    settings = auth_service.settings.model_copy(update={"allow_signup": True, "signups_per_hour": 2})
+    service = AuthService(settings, auth_service._secret, auth_service._sessions)
+    (tmp_path / "accounts").mkdir()
+    app = create_app(ROOT, data_dir=tmp_path, accounts_dir=tmp_path / "accounts", auth=service,
+                     extra_hosts={"testserver"})
+    return TestClient(app), service
+
+
+def test_sign_up_is_off_unless_the_config_turns_it_on(web):
+    assert web.get("/api/auth/options").json() == {"signup": False, "min_password_length": 12}
+    refused = web.post("/api/auth/signup", json={"username": "newcomer", "password": "a long password 1"})
+    assert refused.status_code == 403 and "turned off" in refused.json()["detail"]
+    assert web.get("/api/auth/me").status_code == 401
+
+
+def test_sign_up_makes_the_account_and_signs_it_in(open_web):
+    web, service = open_web
+    assert web.get("/api/auth/options").json()["signup"] is True
+    made = web.post("/api/auth/signup", json={"username": " NewComer ", "password": "a long password 1"})
+    assert made.status_code == 200 and made.json()["username"] == "newcomer"
+    session = next(c for c in made.headers.get_list("set-cookie") if c.startswith("qf_session="))
+    assert "HttpOnly" in session and "SameSite=strict" in session
+    assert web.get("/api/auth/me").json()["username"] == "newcomer"
+    added = [e for e in service.events(10) if e.event == "user_added"]
+    assert added[0].username == "newcomer" and added[0].detail == "web sign-up"
+
+
+def test_sign_up_keeps_the_command_line_rules(open_web):
+    web, _ = open_web
+    taken = web.post("/api/auth/signup", json={"username": TEST_USER, "password": "a long password 1"})
+    assert taken.status_code == 409
+    short = web.post("/api/auth/signup", json={"username": "newcomer", "password": "short"})
+    assert short.status_code == 400 and "at least 12" in short.json()["detail"]
+    same = web.post("/api/auth/signup", json={"username": "longusername1", "password": "longusername1"})
+    assert same.status_code == 400
+    assert web.post("/api/auth/signup", data={"username": "a", "password": "b"}).status_code == 415
+    foreign = web.post("/api/auth/signup", json={"username": "newcomer", "password": "a long password 1"},
+                       headers={"origin": "https://evil.example"})
+    assert foreign.status_code == 403
+
+
+def test_sign_up_is_capped_each_hour(open_web):
+    web, _ = open_web
+    for name in ("first.one", "second.one"):
+        assert web.post("/api/auth/signup", json={"username": name, "password": "a long password 1"}).status_code == 200
+    capped = web.post("/api/auth/signup", json={"username": "third.one", "password": "a long password 1"})
+    assert capped.status_code == 429
+
+
+def test_the_sign_in_page_loads_its_own_script_fonts_and_no_inline_script(web):
+    page = web.get("/signin/").text
+    assert '<script src="signin.js"></script>' in page and "<script>" not in page
+    assert web.get("/signin/signin.js").status_code == 200
+    assert web.get("/signin/fonts.css").status_code == 200 and web.get("/signin/fonts/1.woff2").status_code == 200
 
 
 def test_bad_sign_in_requests(web):

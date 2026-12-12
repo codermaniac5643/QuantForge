@@ -14,6 +14,7 @@ Nothing here edits strategy rules, the agent policy, a ledger's history, or plac
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import threading
@@ -52,6 +53,8 @@ class Backend:
     cli: Runner = run_cli                         # quick commands that answer at once
     today: Callable[[], date] = date.today
     chat_factory: Callable[[], object] | None = None
+    scheduler: object | None = None               # web/scheduler.py, only on a host
+    upstox_web_login: bool = False                # the Connect Upstox button works (a hosted https redirect)
     _chat: object | None = field(default=None, repr=False)
     _chat_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -86,7 +89,7 @@ def default_backend(root: Path, accounts_dir: Path) -> Backend:
 
     backend = Backend(root=root, accounts_dir=accounts_dir, data_dir=data_dir, sessions=SessionLocal,
                       runtime=runtime, calendar=lambda: Calendar.load(data_dir, CalendarSettings(**app["calendar"])),
-                      jobs=JobQueue(root), chat_factory=chat)
+                      jobs=JobQueue(root, timeout=7200), chat_factory=chat)
     return backend
 
 
@@ -194,7 +197,42 @@ def _equity_curve(b: Backend, account: str) -> dict:
     return out
 
 
-# ── routes ──────────────────────────────────────────────────────────────────
+def _replay_backend(b: Backend) -> Backend:
+    return dataclasses.replace(b, accounts_dir=b.accounts_dir / "_replays")
+
+
+def _replay_window(b: Backend, account: str) -> dict:
+    """The first and last day a replay covers, from its ledger."""
+    ledger = paper.load_ledger(b.accounts_dir / account)
+    return {"replay_from": ledger["values"][0]["date"] if ledger["values"] else None,
+            "replay_through": ledger.get("through")}
+
+
+def _account_detail(b: Backend, account: str, fills: int) -> dict:
+    folder = _folder(b, account)
+    ledger = paper.load_ledger(folder)
+    live = _live_prices(b)
+    holdings = []
+    for h in sorted(ledger.get("holdings", []), key=lambda h: -h["value"]):
+        price = live.get(h["asset"])
+        holdings.append({**h, "live": price,
+                         "live_value": round(price["ltp"] * h["units"], 2) if price else None})
+    settings_file = folder / "settings.json"
+    return {
+        "facts": _facts(b, account),
+        "account": json.loads((folder / "account.json").read_text(encoding="utf-8")),
+        "holdings": holdings,
+        "fills": list(reversed(ledger.get("fills", [])))[:fills],
+        "fills_total": len(ledger.get("fills", [])),
+        "notes": ledger.get("notes", []),
+        "settings": json.loads(settings_file.read_text(encoding="utf-8")) if settings_file.is_file() else None,
+        "review": paper_review.pending(folder, ledger),
+        "decisions": list(reversed(paper_review.decisions(folder))),
+        "curve": _equity_curve(b, account),
+    }
+
+
+# ── routes ────────────────────────────────────────────────────────────────────
 
 def install(app: FastAPI, b: Backend) -> None:
     install_strategies(app, b)
@@ -234,27 +272,23 @@ def install(app: FastAPI, b: Backend) -> None:
 
     @app.get("/api/accounts/{account}")
     def account_detail(account: str, fills: int = Query(300, ge=1, le=5000)) -> dict:
-        folder = _folder(b, account)
-        ledger = paper.load_ledger(folder)
-        live = _live_prices(b)
-        holdings = []
-        for h in sorted(ledger.get("holdings", []), key=lambda h: -h["value"]):
-            price = live.get(h["asset"])
-            holdings.append({**h, "live": price,
-                             "live_value": round(price["ltp"] * h["units"], 2) if price else None})
-        settings_file = folder / "settings.json"
-        return {
-            "facts": _facts(b, account),
-            "account": json.loads((folder / "account.json").read_text(encoding="utf-8")),
-            "holdings": holdings,
-            "fills": list(reversed(ledger.get("fills", [])))[:fills],
-            "fills_total": len(ledger.get("fills", [])),
-            "notes": ledger.get("notes", []),
-            "settings": json.loads(settings_file.read_text(encoding="utf-8")) if settings_file.is_file() else None,
-            "review": paper_review.pending(folder, ledger),
-            "decisions": list(reversed(paper_review.decisions(folder))),
-            "curve": _equity_curve(b, account),
-        }
+        return _account_detail(b, account, fills)
+
+    # Replays: past days stepped through one at a time on past prices. Not live trading: never in the totals,
+    # the review list, the agent's facts or the forward exam, and nothing about them can be changed here.
+    @app.get("/api/replays")
+    def replays() -> list[dict]:
+        rb = _replay_backend(b)
+        return [{**_facts(rb, a), "replay": True, **_replay_window(rb, a)} for a in _account_ids(rb)]
+
+    @app.get("/api/replays/{account}")
+    def replay_detail(account: str, fills: int = Query(300, ge=1, le=5000)) -> dict:
+        rb = _replay_backend(b)
+        detail = _account_detail(rb, account, fills)
+        detail["facts"] = {**detail["facts"], "replay": True, **_replay_window(rb, account)}
+        detail["review"], detail["decisions"] = None, []
+        detail["holdings"] = [{**h, "live": None, "live_value": None} for h in detail["holdings"]]
+        return detail
 
     @app.post("/api/accounts/{account}/freeze")
     async def freeze(account: str, request: Request) -> dict:
@@ -670,6 +704,8 @@ def install(app: FastAPI, b: Backend) -> None:
                 if day.weekday() < 5 and calendar.is_trading_day(day) is False:
                     upcoming.append(str(day))
             info["calendar"] = {"next_holidays": upcoming[:5]}
+        info["scheduler"] = b.scheduler.status() if b.scheduler is not None else None
+        info["upstox_web_login"] = b.upstox_web_login
         return info
 
 

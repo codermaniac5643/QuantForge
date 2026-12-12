@@ -151,8 +151,13 @@ def lookup_cmd(symbol: str) -> None:
 @click.option("--symbol", "extra", multiple=True, help="Also watch this NSE symbol (repeatable).")
 @click.option("--ignore-hours", is_flag=True, help="Connect even when the market is closed (a test).")
 @click.option("--seconds", type=float, default=None, help="Stop after this many seconds (a test).")
-def run_cmd(extra: tuple[str, ...], ignore_hours: bool, seconds: float | None) -> None:
-    """Stream prices for what the accounts hold (plus Nifty 200) into the database, in market hours."""
+@click.option("--keep-waiting", is_flag=True,
+              help="After the close, or on a weekend or holiday, wait for the next session instead of exiting.")
+def run_cmd(extra: tuple[str, ...], ignore_hours: bool, seconds: float | None, keep_waiting: bool) -> None:
+    """Stream prices for what the accounts hold (plus Nifty 200) into the database, in market hours.
+
+    Ends by itself once no session is left today, so nothing idles overnight or on a weekend.
+    """
     from quantforge.database.connection import SessionLocal
     from quantforge.database.repositories.prices import LivePriceRepository
     from quantforge.prices import feed, instruments
@@ -161,6 +166,11 @@ def run_cmd(extra: tuple[str, ...], ignore_hours: bool, seconds: float | None) -
     from quantforge.prices.subscribe import build
 
     config = _config()
+    clock = _clock(config)
+    if not ignore_hours and not keep_waiting and clock.finished_for_today():
+        # Nothing to do: no token check, no download, no connection.
+        click.echo(f"market {clock.describe()}; the next session starts {clock.next_start():%a %d %b %H:%M}. Nothing to run.")
+        return
     store = _store(config)
     if store.load() is None:
         raise click.ClickException("no Upstox token: run `quantforge prices login` first")
@@ -178,7 +188,6 @@ def run_cmd(extra: tuple[str, ...], ignore_hours: bool, seconds: float | None) -
     if sub.unknown_keys:
         click.echo(f"not in the instrument list: {', '.join(sub.unknown_keys)} (skipped)")
 
-    clock = _clock(config)
     in_session = (lambda: True) if ignore_hours else clock.in_session
     started = time.monotonic()
     stats = feed.FeedStats()
@@ -213,7 +222,8 @@ def run_cmd(extra: tuple[str, ...], ignore_hours: bool, seconds: float | None) -
             make_session=make_session, in_session=in_session, wait_for_session=wait_for_session,
             sleep=asyncio.sleep, delay=config.reconnect.delay_seconds,
             max_failures=config.reconnect.max_consecutive_failures,
-            long_pause=config.reconnect.long_pause_seconds, stats=stats, stop=stop, log=click.echo)
+            long_pause=config.reconnect.long_pause_seconds, stats=stats, stop=stop, log=click.echo,
+            done=(lambda: False) if keep_waiting or ignore_hours else clock.finished_for_today)
 
     try:
         asyncio.run(main())
@@ -223,6 +233,8 @@ def run_cmd(extra: tuple[str, ...], ignore_hours: bool, seconds: float | None) -
         raise click.ClickException(str(error)) from error
     except KeyboardInterrupt:
         click.echo("\nstopped")
+    if not keep_waiting and not ignore_hours and clock.finished_for_today():
+        click.echo("the market is closed for today: stopped. It starts again on the next trading day.")
     click.echo(f"sessions {stats.sessions}, messages {stats.messages}, prices {stats.ticks}, "
                f"skipped {stats.skipped_messages}, failures {stats.failures}")
 

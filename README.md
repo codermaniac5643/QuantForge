@@ -326,14 +326,14 @@ Display only: live prices never change a ledger ([LIVE_PRICES.md](docs/spec/LIVE
 <details>
 <summary><b>🖥 App and chart page</b>: <code>quantforge serve</code>, <code>quantforge charts build</code></summary>
 
-The app ([WEB_APP.md](docs/spec/WEB_APP.md)) is a dark, terminal-style page with the pipeline from paper to paper account. It covers paper import (arXiv or PDF), processing, paid extraction (asks first) and spec review, plus backtests with final capital, the paper accounts with live prices, the **review-day gate** (approve or reject each account's waiting list), the audit log, and the agent's note and chat.
+The app ([WEB_APP.md](docs/spec/WEB_APP.md)) is a React app in a light violet-to-pink glass design, built with Astryx components. A navbar groups research, strategies, paper trading and the agent, and a Plans page is ready for paid plans later. It covers paper import (arXiv or PDF), processing, paid extraction (asks first) and spec review, plus backtests with final capital, the paper accounts with live prices, the **review-day gate** (approve or reject each account's waiting list), the audit log, and the agent's note and chat.
 
 A MarketSmith-style chart of any of about 1,250 NSE shares, using the same adjusted prices the backtests use, with the Nifty 200 band and a relative-strength line ([CHARTS.md](docs/spec/CHARTS.md)). Every paper fill shows as an arrow. A trade list shows P&L, and each account's starting and final capital is shown. Charts print to A4 or export as PDF, JPG or PNG. It is read only, runs on 127.0.0.1 only, and needs a sign-in ([WEB_AUTH.md](docs/spec/WEB_AUTH.md)): run `alembic upgrade head` and `quantforge auth add-user <name>` once.
 
 | Command | Does |
 |---|---|
 | `charts build` | Rebuild the chart prices and bring the Nifty 200 benchmark up to date (about a minute; `paper update` also does it) |
-| `serve` | Open the app at http://127.0.0.1:8765/ (charts at `/charts/`; `--port`, `--no-browser`) |
+| `serve` | Open the app at http://127.0.0.1:8765/ (charts at `/charts/`; `--port`, `--no-browser`). Build the app first: `npm install`, then `npm run ui:build` |
 | `backtest paper review show\|approve\|reject <account>` | The review-day list from the terminal; `paper update` waits until it is decided |
 | `auth add-user <name>` | Create a web user (hidden password prompt). Also: `passwd`, `users`, `unlock`, `disable`, `enable`, `end-sessions`, `events` |
 | `charts export` | Printable charts (with the paper-trade arrows) of every traded share into `outputs/charts` |
@@ -411,3 +411,7 @@ docs/                   specs, plans, reviews
 ## 📜 License
 
 [MIT](LICENSE). The license covers this repository's code and documents, not the cited papers or the market data, which belong to their owners.
+
+## Hosting
+
+See [docs/spec/DEPLOY_RENDER.md](docs/spec/DEPLOY_RENDER.md) for running it on Render without a terminal.

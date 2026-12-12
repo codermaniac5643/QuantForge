@@ -519,6 +519,7 @@ async function init() {
   if (q.get("symbol")) state.symbol = q.get("symbol").toUpperCase();
   if (q.get("tf")) state.tf = q.get("tf").toUpperCase();
   state.market = "stocks";
+  if (window.top !== window) document.body.classList.add("embedded");   // inside the app at /app/#/charts
   $("signOutBtn").onclick = signOut;
   api("/api/auth/me").then((u) => ($("who").textContent = u.username)).catch(() => {});
   try {
