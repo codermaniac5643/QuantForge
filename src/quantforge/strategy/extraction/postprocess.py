@@ -137,6 +137,17 @@ def _norm_formula(formula: Any) -> str:
     return text.rstrip(".,;")
 
 
+# Words that turn a rule into its opposite or its complement.
+_POLARITY_WORDS = frozenset({
+    "not", "no", "never", "otherwise", "unless", "else", "below", "under", "without",
+    "cash", "sell", "sold", "exit", "exits", "close", "closes", "liquidate", "flat",
+})
+
+
+def _polarity(text: str) -> frozenset[str]:
+    return frozenset(re.findall(r"[a-z]+", text.lower())) & _POLARITY_WORDS
+
+
 def _jaccard(a: set[str], b: set[str]) -> float:
     return len(a & b) / len(a | b) if a and b else 0.0
 
@@ -149,10 +160,10 @@ def _is_duplicate(rule: dict, kept: dict) -> bool:
         return len(f1) >= _MIN_FORMULA_CHARS and f1 == f2
     if f1 or f2:
         return False
-    return _jaccard(
-        _words(_as_text(rule.get("description"))),
-        _words(_as_text(kept.get("description"))),
-    ) >= TEXT_DUPLICATE_JACCARD
+    d1, d2 = _as_text(rule.get("description")), _as_text(kept.get("description"))
+    if _polarity(d1) != _polarity(d2):
+        return False   # "held when above X" and "otherwise held in cash" share words, not meaning
+    return _jaccard(_words(d1), _words(d2)) >= TEXT_DUPLICATE_JACCARD
 
 
 def dedupe_pillars(all_pillars: dict) -> list[str]:
