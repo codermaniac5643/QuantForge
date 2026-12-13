@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import uuid
 from collections.abc import Callable
@@ -41,6 +42,7 @@ from quantforge.database.models.auth import WebAuthEventRecord, WebSessionRecord
 ALGORITHM = "HS256"
 WEB_SIGNUP = "web sign-up"
 USERNAME_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789._-")
+EMAIL_SHAPE = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s.]{2,}$")
 
 
 class AuthSettings(BaseModel):
@@ -134,6 +136,15 @@ class AuthService:
             raise AuthError("a username is 3-64 characters: letters, digits, '.', '_' or '-'", 400)
         return name
 
+    def check_email(self, email: str | None) -> str | None:
+        """The address in lower case, or None when none was given (an email is optional)."""
+        if email is None or not str(email).strip():
+            return None
+        found = str(email).strip().lower()
+        if len(found) > 254 or not EMAIL_SHAPE.match(found):
+            raise AuthError("that does not look like an email address", 400)
+        return found
+
     def check_password(self, password: str, username: str) -> None:
         if len(password) < self.settings.min_password_length:
             raise AuthError(f"the password must be at least {self.settings.min_password_length} characters", 400)
@@ -142,23 +153,49 @@ class AuthService:
         if password.strip().lower() == username.lower():
             raise AuthError("the password must not be the username", 400)
 
-    def add_user(self, username: str, password: str, detail: str | None = None) -> None:
+    def add_user(self, username: str, password: str, detail: str | None = None, email: str | None = None,
+                 admin: bool = False) -> None:
         name = self.check_username(username)
         self.check_password(password, name)
+        address = self.check_email(email)
         with self._sessions() as db:
             if db.scalar(select(WebUserRecord).where(WebUserRecord.username == name)):
                 raise AuthError(f"user {name} already exists", 409)
+            if address and db.scalar(select(WebUserRecord).where(func.lower(WebUserRecord.email) == address)):
+                raise AuthError("an account with that email already exists", 409)
             now = self._clock()
-            db.add(WebUserRecord(username=name, password_hash=self._hasher.hash(password), created_at=now,
-                                 password_changed_at=now))
+            db.add(WebUserRecord(username=name, password_hash=self._hasher.hash(password), email=address, is_admin=admin,
+                                 created_at=now, password_changed_at=now))
             self._event(db, name, "user_added", detail)
             db.commit()
 
-    def sign_up(self, username: str, password: str, user_agent: str | None = None) -> SignIn:
+    def is_admin(self, username: str) -> bool:
+        with self._sessions() as db:
+            return bool(db.scalar(select(WebUserRecord.is_admin).where(WebUserRecord.username == username)))
+
+    def set_admin(self, username: str, admin: bool, by: str = "terminal") -> None:
+        """Make or unmake an admin. The last admin cannot be removed: nobody could manage plans afterwards."""
+        with self._sessions() as db:
+            user = self._user(db, self.check_username(username))
+            if not admin and user.is_admin and not db.scalar(
+                    select(func.count()).select_from(WebUserRecord).where(
+                        WebUserRecord.is_admin.is_(True), WebUserRecord.id != user.id)):
+                raise AuthError("this is the only admin: make someone else an admin first", 409)
+            user.is_admin = admin
+            self._event(db, user.username, "admin_granted" if admin else "admin_removed", f"by {by}")
+            db.commit()
+
+    def email_of(self, username: str) -> str | None:
+        with self._sessions() as db:
+            return db.scalar(select(WebUserRecord.email).where(WebUserRecord.username == username))
+
+    def sign_up(self, username: str, password: str, user_agent: str | None = None, email: str | None = None) -> SignIn:
         """A new account made from the web page, then signed in. Refused when sign-up is off
         or when `signups_per_hour` accounts were already made from the web in the last hour."""
         if not self.settings.allow_signup:
             raise AuthError("sign-up is turned off: ask the owner to add you", 403)
+        if self.check_email(email) is None:
+            raise AuthError("an email address is needed to create an account", 400)
         since = self._clock() - timedelta(hours=1)
         with self._sessions() as db:
             recent = db.scalar(select(func.count()).select_from(WebAuthEventRecord).where(
@@ -166,7 +203,7 @@ class AuthService:
                 WebAuthEventRecord.at > since))
         if (recent or 0) >= self.settings.signups_per_hour:
             raise AuthError("too many new accounts in the last hour: try again later", 429)
-        self.add_user(username, password, detail=WEB_SIGNUP)
+        self.add_user(username, password, detail=WEB_SIGNUP, email=email)
         return self.sign_in(username, password, user_agent)
 
     def set_password(self, username: str, password: str) -> int:
@@ -217,7 +254,8 @@ class AuthService:
                     WebSessionRecord.user_id == u.id, WebSessionRecord.revoked_at.is_(None),
                     WebSessionRecord.expires_at > now)).all()
                 locked = _aware(u.locked_until)
-                out.append({"username": u.username, "disabled": u.disabled,
+                out.append({"username": u.username, "email": u.email, "is_admin": u.is_admin, "created_at": u.created_at,
+                            "disabled": u.disabled,
                             "locked_until": locked if locked and locked > now else None,
                             "last_login_at": _aware(u.last_login_at), "open_sessions": len(live)})
             return out
@@ -231,10 +269,14 @@ class AuthService:
     # ── sign-in, checks, sign-out (web) ──────────────────────────────────────
 
     def sign_in(self, username: str, password: str, user_agent: str | None = None) -> SignIn:
-        name = username.strip().lower()[:64]
+        name = username.strip().lower()[:254]
         now = self._clock()
         with self._sessions() as db:
-            user = db.scalar(select(WebUserRecord).where(WebUserRecord.username == name)) if name else None
+            # Either the username or the email address signs in; a username can never contain "@".
+            by = func.lower(WebUserRecord.email) if "@" in name else WebUserRecord.username
+            user = db.scalar(select(WebUserRecord).where(by == name)) if name else None
+            if user is not None:
+                name = user.username
             if user is None:
                 self._verify(self._dummy_hash, password)
                 self._event(db, name or "-", "login_failed", "unknown user")

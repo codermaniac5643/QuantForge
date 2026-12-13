@@ -135,7 +135,7 @@ def serve_cmd(port: int, no_browser: bool, accounts_dir: Path | None) -> None:
         if not auth.users() and hosted and hosted.admin_user and hosted.admin_password:
             # The hosted copy has no terminal: its first user comes from two environment variables,
             # used only while there is no user at all. Remove the password variable afterwards.
-            auth.add_user(hosted.admin_user, hosted.admin_password)
+            auth.add_user(hosted.admin_user, hosted.admin_password, admin=True)
             click.echo(f"created the first user, {hosted.admin_user}; remove QUANTFORGE_ADMIN_PASSWORD from the host's settings")
         if not auth.users():
             click.echo("no web users yet: run `quantforge auth add-user <name>` first, or you cannot sign in")
@@ -144,8 +144,8 @@ def serve_cmd(port: int, no_browser: bool, accounts_dir: Path | None) -> None:
     except SQLAlchemyError as error:
         raise click.ClickException(f"database error ({type(error).__name__}); "
                                    "is migration 006 applied? run: alembic upgrade head") from error
-    if not (Path.cwd() / "web" / "ui" / "dist" / "index.html").is_file():
-        click.echo("the web app is not built: run `npm install` and `npm run ui:build` (the charts page works without it)")
+    if not (Path.cwd() / "web" / "app" / "index.html").is_file():
+        click.echo("the web app is missing: web/app/index.html was not found (the charts page works without it)")
     if hosted:
         from quantforge.web import api as web_api
         from quantforge.web import scheduler as web_scheduler
@@ -153,7 +153,7 @@ def serve_cmd(port: int, no_browser: bool, accounts_dir: Path | None) -> None:
         folder = accounts_dir.resolve() if accounts_dir else Path(json.loads(
             (Path.cwd() / "config" / "backtest.json").read_text(encoding="utf-8"))["paper"]["accounts_dir"]).resolve()
         backend = web_api.default_backend(Path.cwd(), folder)
-        jobs = web_scheduler.build(Path.cwd(), backend.jobs)
+        jobs = web_scheduler.build(Path.cwd(), backend.jobs, backend)
         app = create_app(Path.cwd(), accounts_dir=folder, auth=auth, backend=backend, production=hosted, scheduler=jobs)
         jobs.start()
         click.echo(f"serving https://{hosted.host}/app/ from port {hosted.port}; the morning update and the price feed run by themselves")

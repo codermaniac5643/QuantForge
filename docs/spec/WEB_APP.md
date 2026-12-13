@@ -1,18 +1,17 @@
 # The QuantForge app (web pages)
 
 **Document:** `docs/spec/WEB_APP.md`
-**Updated:** 2026-12-11
-**Code:** `src/quantforge/web/api.py`, `src/quantforge/web/jobs.py`, `web/ui/` (React), `src/quantforge/backtesting/paper_review.py`
-**Design:** Aurora glass (`docs/design/A · Aurora glass (light, violet–pink)-html.zip`), built with Astryx components and the theme in `web/ui/src/themes/aurora/`; the page list in [FRONTEND_PAGES.md](../design/FRONTEND_PAGES.md)
+**Updated:** 2026-12-12
+**Code:** `src/quantforge/web/api.py`, `src/quantforge/web/jobs.py`, `web/app/` (plain HTML, CSS and JavaScript), `src/quantforge/backtesting/paper_review.py`
+**Design:** Aurora glass, the same look as the public page (`web/welcome/`), the sign-in page (`web/signin/`) and the dashboard (`web/home/`); the page list in [FRONTEND_PAGES.md](../design/FRONTEND_PAGES.md)
 
 ```bash
-npm install               # once
-npm run ui:build          # after every change under web/ui/ → web/ui/dist/
-quantforge serve          # http://127.0.0.1:8765/ → sign in → /app/
-npm run ui:dev            # while editing: http://127.0.0.1:5199/app/, API calls go to the running server
+quantforge serve          # http://127.0.0.1:8765/ → sign in → the dashboard at / → the app at /app/
 ```
 
-Every page and API needs a sign-in ([WEB_AUTH.md](WEB_AUTH.md)), and every change also needs the CSRF header. The server listens on 127.0.0.1 only and serves the built app from `web/ui/dist/` (git-ignored); without a build, `/app/` says how to make one and `quantforge serve` warns. The app is React with Astryx components, built by Vite. There is no inline script, and nothing is loaded from the internet (the fonts are in `web/ui/src/fonts/`, with their licence).
+There is no build step: edit a file under `web/app/` and reload. `core.js` is the kit every screen uses (requests with the CSRF header, formatting, page head, panels, figures, tables, tags, buttons, banners, the line chart, Markdown built as nodes, the confirm dialog, toasts). `main.js` is the navbar and the hash router (`#/papers/<id>?run=x`). One file per area holds its screens: `research.js`, `strategies.js`, `trading.js`, `agent.js` (agent, audit log, system, plans) and `legal.js`. The earlier React app (`web/ui/`) was removed on 2026-12-12; it is in git history before that date.
+
+Every page and API needs a sign-in ([WEB_AUTH.md](WEB_AUTH.md)), and every change also needs the CSRF header. The server listens on 127.0.0.1 only and serves the app from `web/app/`; if `web/app/index.html` is missing, `/app/` says so and `quantforge serve` warns. There is no inline script, every value from the server is put on the page as text, never as HTML, and nothing is loaded from the internet (the fonts are served from `/signin/fonts/`, with their licence).
 
 The app is built for many users: the navbar shows who is signed in, and the Plans page (`#/plans`) holds the plan and, later, payment. Today every signed-in user sees the same data; plans and payment are not built yet.
 

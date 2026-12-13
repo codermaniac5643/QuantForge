@@ -333,7 +333,7 @@ A MarketSmith-style chart of any of about 1,250 NSE shares, using the same adjus
 | Command | Does |
 |---|---|
 | `charts build` | Rebuild the chart prices and bring the Nifty 200 benchmark up to date (about a minute; `paper update` also does it) |
-| `serve` | Open the app at http://127.0.0.1:8765/ (charts at `/charts/`; `--port`, `--no-browser`). Build the app first: `npm install`, then `npm run ui:build` |
+| `serve` | Open the app at http://127.0.0.1:8765/ (charts at `/charts/`; `--port`, `--no-browser`). The app is plain files in `web/app/`: no build step |
 | `backtest paper review show\|approve\|reject <account>` | The review-day list from the terminal; `paper update` waits until it is decided |
 | `auth add-user <name>` | Create a web user (hidden password prompt). Also: `passwd`, `users`, `unlock`, `disable`, `enable`, `end-sessions`, `events` |
 | `charts export` | Printable charts (with the paper-trade arrows) of every traded share into `outputs/charts` |

@@ -22,9 +22,9 @@ class Settings(BaseSettings):
         return "postgresql://" + value[len("postgres://"):] if value.startswith("postgres://") else value
 
     # --- LLM ---
-    openrouter_api_key: str = Field(
-        ...,
-        description="OpenRouter API key for LLM access",
+    openrouter_api_key: str | None = Field(
+        default=None,
+        description="OpenRouter API key for LLM access (a person may bring only an OpenAI key)",
     )
 
     openai_api_key: str | None = Field(

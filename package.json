@@ -19,10 +19,6 @@
   },
   "type": "module",
   "scripts": {
-    "ui:dev": "vite web/ui",
-    "ui:preview": "QF_FIXTURES=${QF_FIXTURES:?set QF_FIXTURES to a folder of saved API answers} vite web/ui",
-    "ui:build": "tsc -p web/ui && vite build web/ui",
-    "ui:theme": "astryx theme build web/ui/src/themes/aurora/auroraTheme.ts",
     "astryx": "astryx"
   }
 }

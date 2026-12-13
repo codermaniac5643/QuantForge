@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuantForge</title>
+<link rel="stylesheet" href="/signin/fonts.css">
+<link rel="stylesheet" href="/app/app.css">
+<link rel="stylesheet" href="/app/nav.css">
+</head>
+<body>
+<div class="frame" id="frame">
+  <div class="sheet">
+    <header class="bar">
+      <a class="logo" href="/" aria-label="QuantForge home">
+        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#6D4AFF"/><stop offset="1" stop-color="#D9477E"/></linearGradient></defs>
+          <path d="M4 22 L11 14 L17 19 L28 7" stroke="url(#lg)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M21 7 H28 V14" stroke="url(#lg)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        QUANTFORGE
+      </a>
+      <nav class="nav" id="nav" aria-label="Main"></nav>
+      <div class="end">
+        <span class="live" id="live" title="Live prices"><i></i><span>Live prices off</span></span>
+        <div class="me" id="me">
+          <button type="button" aria-haspopup="true" aria-expanded="false">
+            <span class="avatar" id="avatar" aria-hidden="true">·</span>
+            <span class="me-name" id="me-name">Account</span>
+          </button>
+          <div class="menu" role="menu">
+            <a href="#/plans" role="menuitem"><b>Your plan: <i class="plan-name" id="me-plan">…</i></b><span>What you have used and the plans</span></a>
+            <a href="#/keys" role="menuitem"><b>API keys</b><span>Optional: run extractions on your own account</span></a>
+            <a href="#/system" role="menuitem"><b>System</b><span>Data freshness, the price feed and the calendar</span></a>
+            <a href="#/legal" role="menuitem"><b>Legal</b><span>Privacy, terms and notices</span></a>
+            <button type="button" id="signout" role="menuitem">Sign out</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main id="view" tabindex="-1"></main>
+
+    <footer class="foot">
+      <span class="sim"><i></i>SIMULATED MONEY · NO REAL ORDERS ARE PLACED</span>
+      <p id="disclaimer"></p>
+      <nav id="legal-links" aria-label="Legal"></nav>
+    </footer>
+  </div>
+</div>
+<script src="/app/nav.js"></script>
+<script src="/app/core.js"></script>
+<script src="/app/legal.js"></script>
+<script src="/app/plans.js"></script>
+<script src="/app/research.js"></script>
+<script src="/app/strategies.js"></script>
+<script src="/app/trading.js"></script>
+<script src="/app/agent.js"></script>
+<script src="/app/main.js"></script>
+</body>
+</html>

@@ -61,6 +61,7 @@ class Plan:
 
 def start_feed(root: Path) -> subprocess.Popen:
     """`quantforge prices run` in a child process; it ends by itself at the close."""
+    (root / "prices_data").mkdir(parents=True, exist_ok=True)
     log = open(root / "prices_data" / "feed.log", "ab")
     command = [sys.executable, "-c", "from quantforge.cli.main import cli; cli()", "prices", "run"]
     return subprocess.Popen(command, cwd=root, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
@@ -69,14 +70,23 @@ def start_feed(root: Path) -> subprocess.Popen:
 class Scheduler:
     def __init__(self, *, root: Path, jobs: JobQueue, plan: Plan, now: Callable[[], datetime],
                  is_trading_day: Callable[[date], bool], close_at: time, has_token: Callable[[], bool],
-                 spawn_feed: Callable[[], object] | None = None, state_path: Path | None = None) -> None:
+                 spawn_feed: Callable[[], object] | None = None, state_path: Path | None = None,
+                 workspaces: Callable[[], list[Path]] | None = None,
+                 note_workspaces: Callable[[], list[Path]] | None = None,
+                 feed_root: Callable[[], Path | None] | None = None) -> None:
+        """On a shared host: `workspaces` are the folders to update (one per person with paper accounts),
+        `note_workspaces` those whose owner has the agent, and `feed_root` the folder of a person who may
+        have live prices and has logged in to Upstox. Left out, everything runs in `root` as before."""
         self._root, self._jobs, self._plan = root, jobs, plan
         self._now = now
         self._is_trading_day, self._close_at, self._has_token = is_trading_day, close_at, has_token
-        self._spawn_feed = spawn_feed or (lambda: start_feed(root))
+        self._workspaces = workspaces or (lambda: [root])
+        self._note_workspaces = note_workspaces or (lambda: [root])
+        self._feed_root = feed_root
+        self._spawn_feed = spawn_feed
         self._path = state_path or root / "logs" / "scheduler.json"
         self._feed: object | None = None
-        self._update_job = None
+        self._update_jobs: list = []
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._state = self._load()
@@ -127,24 +137,30 @@ class Scheduler:
 
     def _maybe_update(self, now: datetime, did: list[str]) -> None:
         s, p = self._state["update"], self._plan
-        running = self._update_job is not None and self._update_job.state in ("queued", "running")
+        running = any(j.state in ("queued", "running") for j in self._update_jobs)
         if (s["done"] or running or now.weekday() not in p.update_weekdays or now.time() < p.update_at
                 or s["attempts"] >= p.update_max_attempts or not self._gap_over(s["last"], p.update_retry, now)):
             return
         s["attempts"] += 1
         s["last"] = now.isoformat()
+        folders = self._workspaces()
+        left, failed = [len(folders)], []
 
         def finished(job) -> None:
             with self._lock:
-                if job.state == "done":
+                left[0] -= 1
+                if job.state != "done":
+                    failed.append(job)
+                if left[0] == 0 and not failed:
                     self._state["update"]["done"] = True
                     self._save()
-            if job.state == "done" and p.note_after_update:
+            if job.state == "done" and p.note_after_update and job.cwd in self._note_workspaces():
                 args = ["agent", "note", "--by", "scheduler"] + ([] if p.note_with_model else ["--no-model"])
-                self._jobs.submit("note", "Daily note", "scheduler", args)
+                self._jobs.submit("note", "Daily note", "scheduler", args, cwd=job.cwd)
 
-        self._update_job = self._jobs.submit("update", "Morning data update and accounts", "scheduler",
-                                             ["backtest", "paper", "update"], then=finished)
+        self._update_jobs = [self._jobs.submit("update", "Morning data update and accounts", "scheduler",
+                                               ["backtest", "paper", "update"], then=finished, cwd=folder)
+                             for folder in folders]
         did.append("update")
 
     def _maybe_feed(self, now: datetime, did: list[str]) -> None:
@@ -155,13 +171,14 @@ class Scheduler:
             return
         if s["attempts"] >= p.feed_max_attempts or not self._gap_over(s["last"], p.feed_retry, now):
             return
-        if not self._has_token():
+        folder = self._feed_root() if self._feed_root is not None else (self._root if self._has_token() else None)
+        if folder is None:
             s["waiting_for_login"] = True                    # shown on the System page: press "Connect Upstox"
             return
         s["waiting_for_login"] = False
         s["attempts"] += 1
         s["last"] = now.isoformat()
-        self._feed = self._spawn_feed()
+        self._feed = self._spawn_feed() if self._spawn_feed else start_feed(folder)
         did.append("feed")
 
     # ── the thread ──────────────────────────────────────────────────────────
@@ -184,9 +201,13 @@ class Scheduler:
             proc.terminate()                                 # the feed buffers nothing it cannot lose
 
 
-def build(root: Path, jobs: JobQueue) -> Scheduler:
-    """The scheduler for this checkout, with the real clock, calendar and Upstox token file."""
+def build(root: Path, jobs: JobQueue, backend=None) -> Scheduler:
+    """The scheduler for this checkout, with the real clock, calendar and Upstox token file.
+    With a `backend` (a shared host) it works for everyone: it updates each person's accounts, writes the agent's
+    note only for people on a plan that includes it, and runs the one price feed on the login of a person
+    whose plan includes live prices."""
     from quantforge.backtesting.data import calendar
+    from quantforge.plans.service import build as build_plans
     from quantforge.prices.auth import TokenStore
     from quantforge.prices.config import load_prices_config
 
@@ -201,6 +222,25 @@ def build(root: Path, jobs: JobQueue) -> Scheduler:
         verdict = known.is_trading_day(day) if known else None
         return verdict if verdict is not None else day.weekday() < 5
 
+    extra: dict = {}
+    if backend is not None and backend.workspaces is not None:
+        people = backend.workspaces
+        plans = backend.plans or build_plans(root, backend.sessions, owner=people.owner)
+        accounts = app["paper"]["accounts_dir"]
+
+        def has_accounts(folder: Path) -> bool:
+            base = folder / accounts
+            return base.is_dir() and any((p / "account.json").is_file() for p in base.iterdir() if p.is_dir())
+
+        def feed_root() -> Path | None:
+            for name, folder in people.all():
+                if name and plans.allows(name, "live_prices") and TokenStore(prices.path("token", folder)).load():
+                    return folder
+            return None
+
+        extra = {"workspaces": lambda: [f for _, f in people.all() if has_accounts(f)] or [root],
+                 "note_workspaces": lambda: [f for n, f in people.all() if n and plans.allows(n, "agent_chat")],
+                 "feed_root": feed_root}
+
     return Scheduler(root=root, jobs=jobs, plan=plan, now=lambda: datetime.now(zone), is_trading_day=trading,
-                     close_at=prices.session.close_at,
-                     has_token=lambda: store.load() is not None)
+                     close_at=prices.session.close_at, has_token=lambda: store.load() is not None, **extra)

@@ -44,7 +44,8 @@ def _model_problem(config) -> str | None:
     return None
 
 
-def _runtime(with_model: bool = False) -> AgentRuntime:
+def _runtime(with_model: bool = False, root: Path | None = None, owner=None) -> AgentRuntime:
+    """The agent's tools. `root`/`owner` give a web user their own folder and their own audit rows."""
     from quantforge.backtesting.data.calendar import Calendar, CalendarSettings
     from quantforge.llm.daily_budget import AgentLLM
 
@@ -54,15 +55,16 @@ def _runtime(with_model: bool = False) -> AgentRuntime:
         raise click.ClickException(f"{_POLICY}: {error}") from error
     backtest = json.loads((_CONFIG / "backtest.json").read_text(encoding="utf-8"))
     config = _agents_config()
+    base = root or Path.cwd()
     data_dir = Path(backtest["paths"]["data_dir"])
     llm = None
     if with_model and _model_problem(config) is None:
-        llm = AgentLLM.from_config(config, Path.cwd())
+        llm = AgentLLM.from_config(config, base)
     context = ToolContext(
-        accounts_dir=Path(backtest["paper"]["accounts_dir"]), config_dir=_CONFIG,
+        accounts_dir=base / backtest["paper"]["accounts_dir"], config_dir=_CONFIG,
         alert_defaults=policy.alert_defaults, actor="", llm=llm, note_settings=config.daily_note,
         data_dir=data_dir, calendar=Calendar.load(data_dir, CalendarSettings(**backtest["calendar"])))
-    return AgentRuntime(PolicyEngine(policy, digest), build_tools(), PostgresSink(), context)
+    return AgentRuntime(PolicyEngine(policy, digest), build_tools(), PostgresSink(owner), context)
 
 
 def _uuid(text: str) -> uuid.UUID:

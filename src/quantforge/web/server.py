@@ -6,6 +6,8 @@ own chart watchlists and the chart files you export into outputs/charts: nothing
 a ledger, an account or a strategy.
 
     /signin/                 the sign-in page (public)
+    /welcome/                the public landing page; / sends visitors there until they sign in
+    /                        the home page after sign-in (web/home/)
     /api/auth/...            sign in, sign out, who am I
     /charts/                 the chart page (white MarketSmith design)
     /api/charts/...          its data
@@ -55,7 +57,7 @@ def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings
     accounts_dir = accounts_dir or _accounts_dir(root)
     outputs_dir = outputs_dir or root / "outputs" / "charts"
     web_dir = root / "web" / "charts"
-    app_dir = app_dir or root / "web" / "ui" / "dist"
+    app_dir = app_dir or root / "web" / "app"
     bars_store = store.ChartStore(data_dir, settings)
     watch_file = store.folder(data_dir, settings) / "watchlists.json"
     cache: dict[str, object] = {}
@@ -66,17 +68,20 @@ def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings
     # Added first, so it runs after no_cache below (the last middleware added runs first): every
     # response, refusals included, still gets the no-store and nosniff headers.
     hosts = set(extra_hosts) | ({production.host} if production else set())
-    web_auth.install(app, auth or build_service(root), root / "web" / "signin", hosts,
+    sign_in_service = auth or build_service(root)
+    web_auth.install(app, sign_in_service, root / "web" / "signin", hosts,
                      secure_cookies=production is not None)
 
     from quantforge.web import api as web_api
 
     chosen = backend or web_api.default_backend(root, accounts_dir)
+    chosen.auth = sign_in_service
     if production is not None:
         import os
 
         from quantforge.web import upstox_login
 
+        chosen.hosted = True
         chosen.upstox_web_login = os.environ.get("UPSTOX_REDIRECT_URI", "").endswith("/prices/callback")
         upstox_login.install(app, chosen)
     if scheduler is not None:
@@ -98,6 +103,26 @@ def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings
             "object-src 'none'; base-uri 'none'; form-action 'self'; "
             + ("frame-ancestors 'self'" if framed else "frame-ancestors 'none'"))
         return response
+
+    from quantforge.web.workspace import CURRENT_USER
+
+    def mine():
+        """This person's backend: their own paper accounts, watchlists and export folder."""
+        user = CURRENT_USER.get()
+        if user is None:
+            raise HTTPException(401, "not signed in")
+        return chosen.scoped(user)
+
+    def my_accounts() -> Path:
+        return mine().accounts_dir
+
+    def my_watch_file() -> Path:
+        m = mine()
+        return watch_file if m.root == chosen.root else m.root / "outputs" / "watchlists.json"
+
+    def my_outputs() -> Path:
+        m = mine()
+        return outputs_dir if m.root == chosen.root else m.root / "outputs" / "charts"
 
     def known() -> dict[str, dict]:
         return bars_store.symbols()
@@ -151,7 +176,7 @@ def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings
 
     @app.get("/api/charts/watchlists")
     def get_watchlists() -> dict:
-        return watchlists.load(watch_file)
+        return watchlists.load(my_watch_file())
 
     @app.put("/api/charts/watchlists")
     async def put_watchlists(request: Request) -> dict:
@@ -161,16 +186,18 @@ def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings
             if len(body) > 1_000_000:
                 raise HTTPException(413, "too large")
         try:
-            return watchlists.save(watch_file, json.loads(body), set(known()))
+            return watchlists.save(my_watch_file(), json.loads(body), set(known()))
         except ValueError as error:
             raise HTTPException(400, str(error)) from None
 
     def all_trades() -> list[dict]:
         """Rebuilt only when a ledger or the chart bars change."""
-        key = (trades.stamp(accounts_dir), bars_store.manifest().get("built_at"))
-        if cache.get("trades_key") != key:
-            cache["trades"], cache["trades_key"] = trades.build_all(accounts_dir, bars_store.bars), key
-        return cache["trades"]
+        mine_dir = my_accounts()
+        key = (str(mine_dir), trades.stamp(mine_dir), bars_store.manifest().get("built_at"))
+        slot = ("trades", str(mine_dir))
+        if cache.get(slot, (None, None))[0] != key:
+            cache[slot] = (key, trades.build_all(mine_dir, bars_store.bars))
+        return cache[slot][1]
 
     @app.get("/api/charts/trades")
     def list_trades(account: str | None = None, symbol: str | None = None,
@@ -182,7 +209,7 @@ def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings
     @app.get("/api/charts/accounts")
     def accounts() -> dict:
         """Each account's starting and final capital, and the shares it holds now."""
-        return {"accounts": trades.summaries(accounts_dir), "held": trades.held_now(accounts_dir)}
+        return {"accounts": trades.summaries(my_accounts()), "held": trades.held_now(my_accounts())}
 
     def sources() -> export.Sources:
         return export.Sources(bars=bars_store.bars, benchmark=bench_close(), benchmark_name=settings.benchmark.name,
@@ -224,16 +251,28 @@ def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings
         except (ValueError, LookupError, TypeError) as error:
             raise HTTPException(400, str(error)) from None
         if save:
-            written = export.save_bulk(data, name, outputs_dir)
-            return Response(json.dumps({"folder": str(outputs_dir), "files": written, **report}),
+            written = export.save_bulk(data, name, my_outputs())
+            return Response(json.dumps({"folder": str(my_outputs()), "files": written, **report}),
                             media_type="application/json")
         return Response(data, media_type=mime, headers={
             "Content-Disposition": f'attachment; filename="{name}"',
             "X-Export-Report": json.dumps({"saved": len(report["saved"]), "failed": report["failed"][:10]})})
 
+    home_dir = root / "web" / "home"
+
     @app.get("/", include_in_schema=False)
-    def home() -> RedirectResponse:
+    def home() -> Response:
+        """The landing page after sign-in (web/home/); the app when that page is missing."""
+        page = home_dir / "index.html"
+        if page.is_file():
+            return HTMLResponse(page.read_text(encoding="utf-8"))
         return RedirectResponse("/app/", status_code=303)
+
+    if home_dir.is_dir():
+        app.mount("/home", StaticFiles(directory=home_dir), name="home")
+    welcome_dir = root / "web" / "welcome"
+    if welcome_dir.is_dir():   # public: what QuantForge is, for a visitor who is not signed in
+        app.mount("/welcome", StaticFiles(directory=welcome_dir, html=True), name="welcome")
 
     @app.get("/charts/", include_in_schema=False)
     def charts_page() -> HTMLResponse:
@@ -250,7 +289,7 @@ def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings
     else:
         @app.get("/app/", include_in_schema=False)
         def app_not_built() -> HTMLResponse:
-            return HTMLResponse("<!doctype html><title>QuantForge</title><p>The web app is not built yet. "
-                                "Run <code>npm install</code> and <code>npm run ui:build</code>, then reload.</p>",
+            return HTMLResponse("<!doctype html><title>QuantForge</title><p>The web app is missing: "
+                                "web/app/index.html was not found on this server.</p>",
                                 status_code=503)
     return app

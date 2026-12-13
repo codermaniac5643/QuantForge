@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -255,7 +256,7 @@ def test_sign_up_is_off_unless_the_config_turns_it_on(web):
 def test_sign_up_makes_the_account_and_signs_it_in(open_web):
     web, service = open_web
     assert web.get("/api/auth/options").json()["signup"] is True
-    made = web.post("/api/auth/signup", json={"username": " NewComer ", "password": "a long password 1"})
+    made = web.post("/api/auth/signup", json={"username": " NewComer ", "password": "a long password 1", "email": "x@example.com"})
     assert made.status_code == 200 and made.json()["username"] == "newcomer"
     session = next(c for c in made.headers.get_list("set-cookie") if c.startswith("qf_session="))
     assert "HttpOnly" in session and "SameSite=strict" in session
@@ -266,14 +267,14 @@ def test_sign_up_makes_the_account_and_signs_it_in(open_web):
 
 def test_sign_up_keeps_the_command_line_rules(open_web):
     web, _ = open_web
-    taken = web.post("/api/auth/signup", json={"username": TEST_USER, "password": "a long password 1"})
+    taken = web.post("/api/auth/signup", json={"username": TEST_USER, "password": "a long password 1", "email": "x@example.com"})
     assert taken.status_code == 409
-    short = web.post("/api/auth/signup", json={"username": "newcomer", "password": "short"})
+    short = web.post("/api/auth/signup", json={"username": "newcomer", "password": "short", "email": "x@example.com"})
     assert short.status_code == 400 and "at least 12" in short.json()["detail"]
-    same = web.post("/api/auth/signup", json={"username": "longusername1", "password": "longusername1"})
+    same = web.post("/api/auth/signup", json={"username": "longusername1", "password": "longusername1", "email": "x@example.com"})
     assert same.status_code == 400
     assert web.post("/api/auth/signup", data={"username": "a", "password": "b"}).status_code == 415
-    foreign = web.post("/api/auth/signup", json={"username": "newcomer", "password": "a long password 1"},
+    foreign = web.post("/api/auth/signup", json={"username": "newcomer", "password": "a long password 1", "email": "x@example.com"},
                        headers={"origin": "https://evil.example"})
     assert foreign.status_code == 403
 
@@ -281,8 +282,10 @@ def test_sign_up_keeps_the_command_line_rules(open_web):
 def test_sign_up_is_capped_each_hour(open_web):
     web, _ = open_web
     for name in ("first.one", "second.one"):
-        assert web.post("/api/auth/signup", json={"username": name, "password": "a long password 1"}).status_code == 200
-    capped = web.post("/api/auth/signup", json={"username": "third.one", "password": "a long password 1"})
+        assert web.post("/api/auth/signup", json={"username": name, "password": "a long password 1",
+                                                  "email": f"{name}@example.com"}).status_code == 200
+    capped = web.post("/api/auth/signup", json={"username": "third.one", "password": "a long password 1",
+                                                "email": "third.one@example.com"})
     assert capped.status_code == 429
 
 
@@ -291,6 +294,39 @@ def test_the_sign_in_page_loads_its_own_script_fonts_and_no_inline_script(web):
     assert '<script src="signin.js"></script>' in page and "<script>" not in page
     assert web.get("/signin/signin.js").status_code == 200
     assert web.get("/signin/fonts.css").status_code == 200 and web.get("/signin/fonts/1.woff2").status_code == 200
+
+
+def test_the_landing_page_needs_a_session_and_loads_no_inline_script(web):
+    out = web.get("/", follow_redirects=False)
+    assert out.status_code == 303 and out.headers["location"] == "/welcome/"
+    assert web.get("/home/home.js", follow_redirects=False).status_code == 303
+    sign_in(web)
+    page = web.get("/").text
+    assert '<script src="/home/home.js"></script>' in page and "<script>" not in page
+    assert web.get("/home/home.js").status_code == 200 and web.get("/home/home.css").status_code == 200
+
+
+def test_the_app_needs_a_session_and_loads_only_its_own_scripts(web):
+    out = web.get("/app/", follow_redirects=False)
+    assert out.status_code == 303 and out.headers["location"].startswith("/signin/")
+    assert web.get("/app/core.js", follow_redirects=False).status_code == 303
+    sign_in(web)
+    page = web.get("/app/")
+    assert page.status_code == 200 and "<script>" not in page.text
+    scripts = re.findall(r'<script src="([^"]+)"></script>', page.text)
+    assert "/app/nav.js" in scripts and "/app/core.js" in scripts and scripts[-1] == "/app/main.js"
+    for path in scripts + ["/app/app.css", "/app/nav.css", "/signin/fonts.css"]:
+        assert web.get(path).status_code == 200, path
+    assert "script-src 'self'" in page.headers["content-security-policy"]
+
+
+def test_the_welcome_page_is_public_and_loads_no_inline_script(web):
+    page = web.get("/welcome/")
+    assert page.status_code == 200 and "From a paper to a paper trade" in page.text
+    assert '<script src="/welcome/welcome.js"></script>' in page.text and "<script>" not in page.text
+    assert web.get("/welcome/welcome.js").status_code == 200 and web.get("/welcome/welcome.css").status_code == 200
+    assert "script-src 'self'" in page.headers["content-security-policy"]
+    assert web.get("/home/home.js", follow_redirects=False).status_code == 303   # the signed-in page stays private
 
 
 def test_bad_sign_in_requests(web):
@@ -371,3 +407,72 @@ def test_build_service_reads_the_real_config(tmp_path, monkeypatch):
     service = auth_module.build_service(tmp_path, sessions=lambda: None)
     assert service.settings.session_hours == 12 and service.settings.max_failed_attempts == 5
     assert (tmp_path / "auth_data" / "jwt_secret.key").is_file()
+
+
+def test_email_is_needed_to_sign_up_checked_unique_and_kept_in_lower_case(auth_service):
+    auth_service.settings.allow_signup = True
+    for missing in (None, "", "   "):
+        with pytest.raises(AuthError) as refused:
+            auth_service.sign_up("no.email", "a long enough password", email=missing)
+        assert refused.value.status == 400 and "email" in str(refused.value)
+    auth_service.sign_up("has.email", "a long enough password", email="  Person@Example.COM ")
+    assert auth_service.email_of("has.email") == "person@example.com"
+    with pytest.raises(AuthError) as taken:
+        auth_service.sign_up("other.name", "a long enough password", email="PERSON@example.com")
+    assert taken.value.status == 409
+    for bad in ("not-an-email", "a@b", "x" * 300 + "@example.com", "two words@example.com"):
+        with pytest.raises(AuthError) as refused:
+            auth_service.sign_up("bad.mail", "a long enough password", email=bad)
+        assert refused.value.status == 400
+    # the terminal can still make an account without one (the owner's first account)
+    auth_service.add_user("terminal.made", "a long enough password")
+    assert auth_service.email_of("terminal.made") is None
+
+
+def test_sign_in_works_with_the_username_or_the_email(auth_service):
+    auth_service.settings.allow_signup = True
+    auth_service.sign_up("both.ways", "a long enough password", email="Both@Example.com")
+    assert auth_service.sign_in("both.ways", "a long enough password").username == "both.ways"
+    assert auth_service.sign_in(" BOTH@example.COM ", "a long enough password").username == "both.ways"
+    with pytest.raises(AuthError, match="wrong username or password"):
+        auth_service.sign_in("both@example.com", "wrong password here")
+    with pytest.raises(AuthError, match="wrong username or password"):
+        auth_service.sign_in("nobody@example.com", "a long enough password")
+    # wrong passwords by email count toward the same lock as the username
+    for _ in range(auth_service.settings.max_failed_attempts):
+        with pytest.raises(AuthError):
+            auth_service.sign_in("both@example.com", "wrong password here")
+    with pytest.raises(AuthError) as locked:
+        auth_service.sign_in("both.ways", "a long enough password")
+    assert locked.value.status == 429
+
+
+def test_the_routes_need_an_email_to_sign_up_and_take_either_to_sign_in(open_web):
+    web, service = open_web
+    none = web.post("/api/auth/signup", json={"username": "no.mail", "password": "a long password 1"})
+    assert none.status_code == 400 and "email" in none.json()["detail"]
+    made = web.post("/api/auth/signup", json={"username": "with.mail", "password": "a long password 1",
+                                              "email": "Me@Example.com"})
+    assert made.status_code == 200
+    assert web.get("/api/auth/me").json()["email"] == "me@example.com"
+    service.settings.signups_per_hour = 10
+    dupe = TestClient(web.app).post("/api/auth/signup", json={"username": "third.one", "password": "a long password 1",
+                                                              "email": "me@example.com"})
+    assert dupe.status_code == 409
+    wrong_type = TestClient(web.app).post("/api/auth/signup", json={"username": "fourth.one",
+                                                                    "password": "a long password 1", "email": 12})
+    assert wrong_type.status_code == 400
+    by_email = TestClient(web.app)
+    assert by_email.post("/api/auth/login", json={"email": "ME@example.com", "password": "a long password 1"}).status_code == 200
+    assert by_email.get("/api/auth/me").json()["username"] == "with.mail"
+
+
+def test_admin_role_is_given_taken_and_the_last_admin_stays(auth_service):
+    auth_service.add_user("second.admin", "a long enough password", admin=True)
+    assert auth_service.is_admin("second.admin") and not auth_service.is_admin(TEST_USER)
+    auth_service.set_admin(TEST_USER, True)
+    auth_service.set_admin("second.admin", False)
+    with pytest.raises(AuthError) as only:
+        auth_service.set_admin(TEST_USER, False)
+    assert only.value.status == 409 and auth_service.is_admin(TEST_USER)
+    assert any(e.event == "admin_granted" for e in auth_service.events(10))

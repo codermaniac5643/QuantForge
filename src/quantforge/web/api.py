@@ -31,6 +31,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from quantforge.backtesting import paper, paper_review
+from quantforge.database.repositories.agent import Scope
+from quantforge.plans.service import PlanError, PlanService
+from quantforge.web.user_keys import PROVIDERS, KeyError_, KeyVault
+from quantforge.web.workspace import CURRENT_USER, Workspaces, oldest_user
 from quantforge.web.jobs import JobQueue, Runner, run_cli
 
 ACCOUNT_ID = re.compile(r"^[a-z0-9_]{1,64}$")
@@ -55,12 +59,43 @@ class Backend:
     chat_factory: Callable[[], object] | None = None
     scheduler: object | None = None               # web/scheduler.py, only on a host
     upstox_web_login: bool = False                # the Connect Upstox button works (a hosted https redirect)
+    hosted: bool = False                          # a shared host: paid work needs the person's own key
+    vault: object | None = None                   # web/user_keys.KeyVault
+    plans: PlanService | None = None
+    auth: object | None = None                    # auth/service.AuthService, for the admin screens
+    workspaces: Workspaces | None = None          # one private folder per person
+    runtime_for: Callable[..., object] | None = None   # (folder, Scope) -> AgentRuntime for that person
+    chat_maker: Callable[..., object] | None = None    # (scoped Backend) -> ChatSession
+    _scopes: dict = field(default_factory=dict, repr=False)
     _chat: object | None = field(default=None, repr=False)
     _chat_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     @property
     def config_dir(self) -> Path:
         return self.root / "config"
+
+    def owner_name(self) -> str | None:
+        return self.workspaces.owner() if self.workspaces else None
+
+    def scoped(self, username: str | None) -> "Backend":
+        """This backend as one person sees it: their own folder, accounts, agent and chat. The owner account
+        (and a request with nobody signed in, as in the scheduler) works in the project folder itself."""
+        if not username or self.workspaces is None or self.workspaces.path(username) == self.root:
+            return self
+        if username not in self._scopes:
+            folder = self.workspaces.path(username)
+            try:
+                relative = self.accounts_dir.relative_to(self.root)
+            except ValueError:
+                relative = Path("paper_accounts")
+            mine = dataclasses.replace(self, root=folder, accounts_dir=folder / relative, _chat=None,
+                                       _chat_lock=threading.Lock(), _scopes={})
+            if self.runtime_for is not None:
+                mine.runtime = lambda: self.runtime_for(folder, Scope(username))
+            if self.chat_maker is not None:
+                mine.chat_factory = lambda: self.chat_maker(mine)
+            self._scopes[username] = mine
+        return self._scopes[username]
 
 
 def default_backend(root: Path, accounts_dir: Path) -> Backend:
@@ -73,9 +108,15 @@ def default_backend(root: Path, accounts_dir: Path) -> Backend:
     def runtime():
         from quantforge.cli.commands.agent import _runtime
 
-        return _runtime()
+        # The owner account works in the project folder and also holds the records that pre-date sign-up.
+        return _runtime(owner=Scope(workspaces.owner(), legacy=True) if workspaces.owner() else None)
 
-    def chat():
+    def runtime_for(folder: Path, scope: Scope):
+        from quantforge.cli.commands.agent import _runtime
+
+        return _runtime(root=folder, owner=scope)
+
+    def chat_for(mine: "Backend"):
         from quantforge.agent.chat import ChatSession
         from quantforge.cli.commands.agent import _agents_config, _model_problem, _runtime
 
@@ -83,13 +124,21 @@ def default_backend(root: Path, accounts_dir: Path) -> Backend:
         problem = _model_problem(config)
         if problem:
             raise HTTPException(503, f"the agent's model is not available: {problem}")
-        rt = _runtime(with_model=True)
-        backend_facts = lambda: [f for f in _all_facts(backend) if "error" not in f]  # noqa: E731
-        return ChatSession(rt, rt.context.llm, config.chat, backend_facts, root / config.chat.transcript_dir)
+        rt = _runtime(with_model=True, root=mine.root if mine.root != root else None, owner=_scope_of(mine))
+        backend_facts = lambda: [f for f in _all_facts(mine) if "error" not in f]  # noqa: E731
+        return ChatSession(rt, rt.context.llm, config.chat, backend_facts, mine.root / config.chat.transcript_dir)
 
+    def _scope_of(mine: "Backend"):
+        if mine.root == root:
+            return Scope(workspaces.owner(), legacy=True) if workspaces.owner() else None
+        return Scope(mine.root.name)
+
+    workspaces = Workspaces(root, lookup=oldest_user(SessionLocal))
     backend = Backend(root=root, accounts_dir=accounts_dir, data_dir=data_dir, sessions=SessionLocal,
                       runtime=runtime, calendar=lambda: Calendar.load(data_dir, CalendarSettings(**app["calendar"])),
-                      jobs=JobQueue(root, timeout=7200), chat_factory=chat)
+                      jobs=JobQueue(root, timeout=7200), workspaces=workspaces, runtime_for=runtime_for,
+                      chat_maker=chat_for)
+    backend.chat_factory = lambda: chat_for(backend)
     return backend
 
 
@@ -198,7 +247,8 @@ def _equity_curve(b: Backend, account: str) -> dict:
 
 
 def _replay_backend(b: Backend) -> Backend:
-    return dataclasses.replace(b, accounts_dir=b.accounts_dir / "_replays")
+    real = b.current() if isinstance(b, _Scoped) else b
+    return dataclasses.replace(real, accounts_dir=real.accounts_dir / "_replays")
 
 
 def _replay_window(b: Backend, account: str) -> dict:
@@ -208,10 +258,10 @@ def _replay_window(b: Backend, account: str) -> dict:
             "replay_through": ledger.get("through")}
 
 
-def _account_detail(b: Backend, account: str, fills: int) -> dict:
+def _account_detail(b: Backend, account: str, fills: int, live_ok: bool = True) -> dict:
     folder = _folder(b, account)
     ledger = paper.load_ledger(folder)
-    live = _live_prices(b)
+    live = _live_prices(b) if live_ok else {}
     holdings = []
     for h in sorted(ledger.get("holdings", []), key=lambda h: -h["value"]):
         price = live.get(h["asset"])
@@ -232,9 +282,36 @@ def _account_detail(b: Backend, account: str, fills: int) -> dict:
     }
 
 
+class _Scoped:
+    """Stands in for the Backend inside the routes. Each attribute is read from the backend of whoever is
+    signed in on this request (set by the sign-in check), so no route can reach another person's folder."""
+
+    def __init__(self, base: Backend) -> None:
+        object.__setattr__(self, "_base", base)
+
+    def current(self) -> Backend:
+        user = CURRENT_USER.get()
+        if user is None:         # a route that ran without the sign-in check: never fall back to anyone's data
+            raise HTTPException(401, "not signed in")
+        return self._base.scoped(user)
+
+    def __getattr__(self, name):
+        return getattr(self.current(), name)
+
+    def __setattr__(self, name, value) -> None:        # settings made once at start-up apply to every scope
+        setattr(self._base, name, value)
+
+
 # ── routes ────────────────────────────────────────────────────────────────────
 
-def install(app: FastAPI, b: Backend) -> None:
+def install(app: FastAPI, base: Backend) -> None:
+    if base.workspaces is None:
+        base.workspaces = Workspaces(base.root, lookup=oldest_user(base.sessions))
+    if base.plans is None:
+        from quantforge.plans.service import build as build_plans
+
+        base.plans = build_plans(base.root, base.sessions, owner=base.workspaces.owner)
+    b = _Scoped(base)
     install_strategies(app, b)
 
     # Overview and accounts ────────────────────────────────────────────────
@@ -271,8 +348,8 @@ def install(app: FastAPI, b: Backend) -> None:
         return _all_facts(b)
 
     @app.get("/api/accounts/{account}")
-    def account_detail(account: str, fills: int = Query(300, ge=1, le=5000)) -> dict:
-        return _account_detail(b, account, fills)
+    def account_detail(request: Request, account: str, fills: int = Query(300, ge=1, le=5000)) -> dict:
+        return _account_detail(b, account, fills, live_ok=base.plans.allows(_user(request), "live_prices"))
 
     # Replays: past days stepped through one at a time on past prices. Not live trading: never in the totals,
     # the review list, the agent's facts or the forward exam, and nothing about them can be changed here.
@@ -360,8 +437,124 @@ def install(app: FastAPI, b: Backend) -> None:
 
     # Agent: requests, note, chat, spend, audit ─────────────────────────────
 
+    # Plans ────────────────────────────────────────────────────────────────
+
+    def _need(request: Request, feature: str) -> None:
+        """403 with {code: upgrade_required, needed_plan} unless this person's plan includes the feature."""
+        try:
+            base.plans.require(_user(request), feature)
+        except PlanError as error:
+            raise HTTPException(error.status, error.detail) from None
+
+    @app.get("/api/plans")
+    def plans_catalogue() -> dict:
+        cfg = base.plans.config
+        return {"currency": cfg.currency, "yearly_discount_percent": cfg.yearly_discount_percent,
+                "plans": cfg.catalogue()}
+
+    @app.get("/api/me/plan")
+    def my_plan(request: Request) -> dict:
+        return base.plans.summary(_user(request))
+
+    # Admin: people and plans, and a read-only look at their papers and specs (never accounts, keys or chats) ─────────
+
+    def _admin(request: Request) -> str:
+        user = _user(request)
+        if base.auth is None or not base.auth.is_admin(user):
+            raise HTTPException(403, {"code": "admin_required", "message": "this is for admins"})
+        return user
+
+    @app.get("/api/admin/users")
+    def admin_users(request: Request) -> list[dict]:
+        _admin(request)
+        out = []
+        for u in base.auth.users():
+            s = base.plans.summary(u["username"])
+            out.append({"username": u["username"], "email": u["email"], "is_admin": u["is_admin"],
+                        "disabled": u["disabled"], "created_at": u["created_at"].isoformat() if u["created_at"] else None,
+                        "last_login_at": u["last_login_at"].isoformat() if u["last_login_at"] else None,
+                        "open_sessions": u["open_sessions"],
+                        "plan": {"plan": s["plan"], "label": s["label"], "period": s["period"],
+                                 "expires_at": s["expires_at"], "extractions": s["extractions"]}})
+        return out
+
+    def _known_user(name: str) -> str:
+        found = base.auth.check_username(name)
+        if found not in {u["username"] for u in base.auth.users()}:
+            raise HTTPException(404, "no such user")
+        return found
+
+    # Read-only look at one person's library, so an admin can see what real papers need from the backtest.
+    # Nothing here changes anything; extraction, approval and keys stay with the person.
+
+    @app.get("/api/admin/users/{username}/papers")
+    def admin_user_papers(username: str, request: Request) -> dict:
+        _admin(request)
+        target = _known_user(username)
+        rows = _paper_rows(target)
+        for row in rows:
+            row["job"] = None
+        return {"username": target, "plan": base.plans.summary(target), "papers": rows}
+
+    @app.get("/api/admin/papers/{paper_id}")
+    def admin_paper(paper_id: str, request: Request) -> dict:
+        from quantforge.database.models.paper import PaperRecord
+
+        _admin(request)
+        with b.sessions() as db:
+            p = db.get(PaperRecord, _uuid(paper_id))
+            if p is None:
+                raise HTTPException(404, "no such paper")
+            specs = _specs_by_paper(db).get(p.id, [])
+            state = getattr(p.state, "value", p.state)
+            return {"id": str(p.id), "owner": p.owner or base.owner_name(), "title": p.title, "abstract": p.abstract,
+                    "arxiv_id": p.arxiv_id, "doi": p.doi, "authors": p.authors, "state": state, "sources": p.sources,
+                    "has_pdf": bool(p.file_path), "specs": specs, "step": _paper_step(state, specs)}
+
+    @app.get("/api/admin/specs/{spec_id}")
+    def admin_spec(spec_id: str, request: Request) -> dict:
+        _admin(request)
+        return _spec_view(_uuid(spec_id))
+
+    @app.put("/api/admin/users/{username}/plan")
+    async def admin_set_plan(username: str, request: Request) -> dict:
+        admin = _admin(request)
+        target = _known_user(username)
+        body = _body(await request.body())
+        try:
+            base.plans.activate(target, str(body.get("plan", "")), str(body.get("period", "monthly")), by=admin)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+        return base.plans.summary(target)
+
+    @app.delete("/api/admin/users/{username}/plan")
+    def admin_end_plan(username: str, request: Request) -> dict:
+        _admin(request)
+        target = _known_user(username)
+        base.plans.end(target)
+        return base.plans.summary(target)
+
+    @app.post("/api/admin/users/{username}/disable")
+    def admin_disable(username: str, request: Request) -> dict:
+        admin = _admin(request)
+        target = _known_user(username)
+        if target == admin:
+            raise HTTPException(400, "you cannot disable your own account")
+        base.auth.set_disabled(target, True)
+        return {"username": target, "disabled": True}
+
+    @app.post("/api/admin/users/{username}/enable")
+    def admin_enable(username: str, request: Request) -> dict:
+        _admin(request)
+        target = _known_user(username)
+        base.auth.set_disabled(target, False)
+        return {"username": target, "disabled": False}
+
+    # The agent ────────────────────────────────────────────────────────────
+
     @app.get("/api/agent/approvals")
-    def agent_approvals() -> list[dict]:
+    def agent_approvals(request: Request) -> list[dict]:
+        _need(request, "agent_chat")
         out = []
         for a in b.runtime().sink.pending():
             out.append({"id": str(a.id), "tool": a.tool, "account": a.account, "arguments": a.arguments,
@@ -370,6 +563,7 @@ def install(app: FastAPI, b: Backend) -> None:
         return out
 
     async def _agent_decision(approval_id: str, request: Request, approve: bool) -> dict:
+        _need(request, "agent_chat")
         try:
             ident = uuid.UUID(approval_id)
         except ValueError:
@@ -394,7 +588,8 @@ def install(app: FastAPI, b: Backend) -> None:
         return await _agent_decision(approval_id, request, False)
 
     @app.get("/api/agent/note")
-    def agent_note() -> dict:
+    def agent_note(request: Request) -> dict:
+        _need(request, "agent_chat")
         folder = b.root / json.loads((b.config_dir / "llm.json").read_text(encoding="utf-8"))["agents"]["daily_note"]["folder"]
         notes = sorted(folder.glob("*.md")) if folder.is_dir() else []
         if not notes:
@@ -402,7 +597,8 @@ def install(app: FastAPI, b: Backend) -> None:
         return {"day": notes[-1].stem, "text": notes[-1].read_text(encoding="utf-8")}
 
     @app.get("/api/agent/spend")
-    def agent_spend() -> dict:
+    def agent_spend(request: Request) -> dict:
+        _need(request, "agent_chat")
         from quantforge.config.loader import load_agents_llm_config
         from quantforge.llm.daily_budget import DailySpendGuard
 
@@ -415,30 +611,37 @@ def install(app: FastAPI, b: Backend) -> None:
     async def agent_chat(request: Request) -> dict:
         from starlette.concurrency import run_in_threadpool
 
+        _need(request, "agent_chat")
+
         text = str(_body(await request.body(), 10_000).get("message", "")).strip()
         if not text:
             raise HTTPException(400, "write a message")
 
+        mine = b.current()
+
         def talk() -> dict:
-            with b._chat_lock:
-                if b._chat is None:
-                    if b.chat_factory is None:
+            with mine._chat_lock:
+                if mine._chat is None:
+                    if mine.chat_factory is None:
                         raise HTTPException(503, "chat is not available")
-                    b._chat = b.chat_factory()
-                turn = b._chat.say(text[:4000])
+                    mine._chat = mine.chat_factory()
+                turn = mine._chat.say(text[:4000])
             return {"reply": turn.reply, "notes": turn.notes,
                     "calls": [{"decision": c.decision, "outcome": c.outcome, "reason": c.reason,
                                "approval_id": str(c.approval_id) if c.approval_id else None} for c in turn.calls]}
         return await run_in_threadpool(talk)
 
     @app.get("/api/audit")
-    def audit(limit: int = Query(100, ge=1, le=1000)) -> dict:
+    def audit(request: Request, limit: int = Query(100, ge=1, le=1000)) -> dict:
         from quantforge.database.models.agent import AgentAuditRecord
         from quantforge.database.models.auth import WebAuthEventRecord
 
+        mine = _scope(request)
         with b.sessions() as db:
-            agent_rows = db.scalars(select(AgentAuditRecord).order_by(AgentAuditRecord.created_at.desc()).limit(limit)).all()
-            auth_rows = db.scalars(select(WebAuthEventRecord).order_by(WebAuthEventRecord.id.desc()).limit(limit)).all()
+            agent_rows = db.scalars(select(AgentAuditRecord).where(mine.clause(AgentAuditRecord.owner))
+                                    .order_by(AgentAuditRecord.created_at.desc()).limit(limit)).all()
+            auth_rows = db.scalars(select(WebAuthEventRecord).where(WebAuthEventRecord.username == mine.name)
+                                   .order_by(WebAuthEventRecord.id.desc()).limit(limit)).all()
             agent = [{"at": r.created_at.isoformat(), "actor": r.actor, "role": r.role, "tool": r.tool, "event": r.event,
                       "decision": r.decision, "outcome": r.outcome, "account": r.account,
                       "reason": r.reason} for r in agent_rows]
@@ -447,6 +650,33 @@ def install(app: FastAPI, b: Backend) -> None:
         return {"agent": agent, "sign_in": sign_in}
 
     # Papers and specs ─────────────────────────────────────────────────────
+
+    def _mine(owner: str | None, user: str) -> bool:
+        """A record is someone's when it carries their name; one with no name is the owner account's."""
+        return owner == user or (owner is None and user == base.owner_name())
+
+    def _scope(request: Request) -> Scope:
+        user = _user(request)
+        return Scope(user, legacy=user == base.owner_name())
+
+    def _own_paper(paper_uuid: uuid.UUID, request: Request) -> None:
+        """404 unless the paper is in this person's library (someone else's paper looks like no paper)."""
+        from quantforge.database.models.paper import PaperRecord
+
+        with b.sessions() as db:
+            found = db.get(PaperRecord, paper_uuid)
+            if found is None or not _mine(found.owner, _user(request)):
+                raise HTTPException(404, "no such paper")
+
+    def _own_spec(spec_uuid: uuid.UUID, request: Request) -> None:
+        from quantforge.database.models.paper import PaperRecord
+        from quantforge.database.models.strategy import StrategyRecord as Spec
+
+        with b.sessions() as db:
+            spec = db.get(Spec, spec_uuid)
+            found = db.get(PaperRecord, spec.paper_id) if spec is not None else None
+            if found is None or not _mine(found.owner, _user(request)):
+                raise HTTPException(404, "no such spec")
 
     def _specs_by_paper(db: Session) -> dict:
         from quantforge.database.models.strategy import StrategyRecord as Spec
@@ -460,12 +690,16 @@ def install(app: FastAPI, b: Backend) -> None:
         return out
 
     @app.get("/api/papers")
-    def papers() -> list[dict]:
+    def papers(request: Request) -> list[dict]:
+        return _paper_rows(_user(request))
+
+    def _paper_rows(user: str) -> list[dict]:
         from quantforge.database.models.paper import PaperRecord
 
         with b.sessions() as db:
             specs = _specs_by_paper(db)
-            rows = db.scalars(select(PaperRecord).order_by(PaperRecord.updated_at.desc())).all()
+            rows = [p for p in db.scalars(select(PaperRecord).order_by(PaperRecord.updated_at.desc())).all()
+                    if _mine(p.owner, user)]
             out = []
             for p in rows:
                 paper_specs = specs.get(p.id, [])
@@ -475,31 +709,62 @@ def install(app: FastAPI, b: Backend) -> None:
                             "step": _paper_step(getattr(p.state, "value", p.state), paper_specs)})
         for item in out:
             job = b.jobs.busy_with(item["id"])
-            item["job"] = job.public() if job else None
+            item["job"] = job.public() if job and job.by == user else None
         return out
 
     @app.get("/api/papers/{paper_id}")
-    def paper_detail(paper_id: str) -> dict:
+    def paper_detail(paper_id: str, request: Request) -> dict:
         from quantforge.database.models.paper import PaperRecord
 
         ident = _uuid(paper_id)
         with b.sessions() as db:
             p = db.get(PaperRecord, ident)
-            if p is None:
+            if p is None or not _mine(p.owner, _user(request)):
                 raise HTTPException(404, "no such paper")
             specs = _specs_by_paper(db).get(p.id, [])
             data = {"id": str(p.id), "title": p.title, "abstract": p.abstract, "arxiv_id": p.arxiv_id,
                     "doi": p.doi, "authors": p.authors, "state": getattr(p.state, "value", p.state), "sources": p.sources,
                     "has_pdf": bool(p.file_path), "specs": specs, "step": _paper_step(getattr(p.state, "value", p.state), specs),
                     "created_at": p.created_at.isoformat() if p.created_at else None}
-        data["jobs"] = [j.public() for j in b.jobs.all() if j.subject == data["id"]][:10]
+        data["jobs"] = [j.public() for j in b.jobs.all() if j.subject == data["id"] and j.by == _user(request)][:10]
         data["extraction_cost"] = PAST_EXTRACTION_COST
         return data
 
-    def _start(kind: str, label: str, request: Request, args: list[str], subject: str | None = None) -> dict:
+    def _submit(mine: Backend, kind: str, label: str, user: str, args: list[str], subject: str | None = None,
+                then=None, env: dict | None = None):
+        """Start a command in this person's own folder, told whose it is (so papers get the right owner)."""
+        return mine.jobs.submit(kind, label, user, args, subject=subject, then=then, cwd=mine.root,
+                                env={"QUANTFORGE_OWNER": user, **(env or {})})
+
+    def _start(kind: str, label: str, request: Request, args: list[str], subject: str | None = None,
+               env: dict | None = None, then=None) -> dict:
         if subject and b.jobs.busy_with(subject):
             raise HTTPException(409, "a job for this paper is already running")
-        return b.jobs.submit(kind, label, _user(request), args, subject=subject).public()
+        return _submit(b.current(), kind, label, _user(request), args, subject, then, env).public()
+
+    if base.vault is None:
+        base.vault = KeyVault(base.root, base.sessions)
+
+    def _keys(call):
+        try:
+            return call()
+        except KeyError_ as error:
+            raise HTTPException(error.status, str(error)) from None
+
+    @app.get("/api/me/keys")
+    def my_keys(request: Request) -> dict:
+        return {"hosted": b.hosted, "keys": b.vault.listing(_user(request))}
+
+    @app.put("/api/me/keys/{provider}")
+    async def save_key(provider: str, request: Request) -> dict:
+        value = str(_body(await request.body()).get("key", ""))
+        _keys(lambda: b.vault.save(_user(request), provider, value))
+        return {"keys": b.vault.listing(_user(request))}
+
+    @app.delete("/api/me/keys/{provider}")
+    def remove_key(provider: str, request: Request) -> dict:
+        _keys(lambda: b.vault.remove(_user(request), provider))
+        return {"keys": b.vault.listing(_user(request))}
 
     @app.post("/api/papers/arxiv")
     async def import_arxiv(request: Request) -> dict:
@@ -509,14 +774,16 @@ def install(app: FastAPI, b: Backend) -> None:
             raise HTTPException(400, "that is not an arXiv id (for example 2412.14361)")
         user = _user(request)
 
+        mine = b.current()                              # the worker thread below has no request to ask
+
         def download(job) -> None:                      # `research add` only records the paper
             found = re.search(r'"paper_id":\s*"([0-9a-f-]{36})"', job.output)
             if job.state == "done" and found:
                 job.subject = found[1]
-                b.jobs.submit("acquire", f"arXiv {arxiv}: download the PDF", user,
-                              ["research", "acquire", "--paper-id", found[1], "--json"], subject=found[1])
-        return b.jobs.submit("import_arxiv", f"arXiv {arxiv}: add", user,
-                             ["research", "add", "--source", "arxiv", "--id", arxiv, "--json"], then=download).public()
+                _submit(mine, "acquire", f"arXiv {arxiv}: download the PDF", user,
+                        ["research", "acquire", "--paper-id", found[1], "--json"], found[1])
+        return _submit(mine, "import_arxiv", f"arXiv {arxiv}: add", user,
+                       ["research", "add", "--source", "arxiv", "--id", arxiv, "--json"], then=download).public()
 
     @app.post("/api/papers/upload")
     async def upload_pdf(request: Request, title: str = Query(..., min_length=3, max_length=500),
@@ -546,17 +813,18 @@ def install(app: FastAPI, b: Backend) -> None:
 
         def tidy(job) -> None:
             target.unlink(missing_ok=True)
-        job = b.jobs.submit("upload_pdf", f"PDF: {title.strip()[:80]}", _user(request), args, then=tidy)
-        return job.public()
+        return _submit(b.current(), "upload_pdf", f"PDF: {title.strip()[:80]}", _user(request), args, then=tidy).public()
 
     @app.post("/api/papers/{paper_id}/acquire")
     def acquire(paper_id: str, request: Request) -> dict:
+        _own_paper(_uuid(paper_id), request)
         ident = str(_uuid(paper_id))
         return _start("acquire", "download the PDF", request, ["research", "acquire", "--paper-id", ident, "--json"],
                       ident)
 
     @app.post("/api/papers/{paper_id}/process")
     def process(paper_id: str, request: Request) -> dict:
+        _own_paper(_uuid(paper_id), request)
         ident = str(_uuid(paper_id))
         return _start("process", "split the PDF into sections", request,
                       ["research", "process", "--paper-id", ident, "--json"], ident)
@@ -566,16 +834,44 @@ def install(app: FastAPI, b: Backend) -> None:
         ident = str(_uuid(paper_id))
         if _body(await request.body()).get("confirm_paid") is not True:
             raise HTTPException(400, f"extraction is a paid run ({PAST_EXTRACTION_COST}): confirm it first")
-        return _start("extract", "extract the strategy (paid)", request,
-                      ["strategy", "extract", "single", ident, "--json"], ident)
+        _own_paper(_uuid(paper_id), request)
+        user = _user(request)
+        provider = json.loads((b.config_dir / "llm.json").read_text(encoding="utf-8"))["strategy_extraction"]["provider"]["name"]
+        own = b.vault.environment(user).get(PROVIDERS[provider][0])
+        reserved = None
+        if own is None:
+            # No key of their own: the run is on the platform, so the plan's extraction allowance applies.
+            try:
+                reserved = base.plans.reserve_extraction(user, ident)
+            except PlanError as error:
+                raise HTTPException(error.status, error.detail) from None
+
+        def settle(job) -> None:
+            if reserved and job.state != "done":
+                base.plans.release(reserved)            # a failed run does not use up an extraction
+        try:
+            return _start("extract", "extract the strategy (paid)", request,
+                          ["strategy", "extract", "single", ident, "--json"], ident,
+                          env={PROVIDERS[provider][0]: own} if own else None, then=settle)
+        except HTTPException:
+            if reserved:
+                base.plans.release(reserved)
+            raise
 
     @app.get("/api/specs/{spec_id}")
-    def spec_detail(spec_id: str) -> dict:
+    def spec_detail(spec_id: str, request: Request) -> dict:
         """The same review sheet `strategy review show` prints: checklist, flags and the rules, as Markdown."""
         from quantforge.cli.commands.strategy_review import _render_markdown
         from quantforge.strategy.review import ReviewService
 
         ident = _uuid(spec_id)
+        _own_spec(ident, request)
+        return _spec_view(ident)
+
+    def _spec_view(ident: uuid.UUID) -> dict:
+        from quantforge.cli.commands.strategy_review import _render_markdown
+        from quantforge.strategy.review import ReviewService
+
         with b.sessions() as db:
             try:
                 summary = ReviewService(db).get_review_summary(ident)
@@ -594,6 +890,7 @@ def install(app: FastAPI, b: Backend) -> None:
 
     @app.post("/api/specs/{spec_id}/approve")
     async def approve_spec(spec_id: str, request: Request) -> dict:
+        _own_spec(_uuid(spec_id), request)
         ident = str(_uuid(spec_id))
         if _body(await request.body()).get("formulas_checked") is not True:
             raise HTTPException(400, "confirm that you compared every formula against the PDF")
@@ -605,6 +902,7 @@ def install(app: FastAPI, b: Backend) -> None:
 
     @app.post("/api/specs/{spec_id}/reject")
     async def reject_spec(spec_id: str, request: Request) -> dict:
+        _own_spec(_uuid(spec_id), request)
         ident = str(_uuid(spec_id))
         notes = str(_body(await request.body()).get("notes", "")).strip()
         if not notes:
@@ -616,13 +914,13 @@ def install(app: FastAPI, b: Backend) -> None:
         return {"rejected": True}
 
     @app.get("/api/jobs")
-    def jobs() -> list[dict]:
-        return [j.public() for j in b.jobs.all()]
+    def jobs(request: Request) -> list[dict]:
+        return [j.public() for j in b.jobs.all() if j.by == _user(request)]
 
     @app.get("/api/jobs/{job_id}")
-    def job(job_id: str) -> dict:
+    def job(job_id: str, request: Request) -> dict:
         found = b.jobs.get(job_id)
-        if found is None:
+        if found is None or found.by != _user(request):
             raise HTTPException(404, "no such job")
         return found.public()
 
@@ -670,10 +968,12 @@ def install(app: FastAPI, b: Backend) -> None:
         return path.read_text(encoding="utf-8")
 
     @app.get("/api/system")
-    def system() -> dict:
+    def system(request: Request) -> dict:
         from quantforge.charts.settings import load_chart_settings
 
-        info: dict = {"today": str(b.today())}
+        user = _user(request)
+        live_ok = base.plans.allows(user, "live_prices")
+        info: dict = {"today": str(b.today()), "live_prices_included": live_ok}
         daily = sorted((b.data_dir / "nse" / "daily").glob("*.parquet")) if (b.data_dir / "nse" / "daily").is_dir() else []
         try:
             info["prices_through"] = str(pd.read_parquet(daily[-1], columns=["date"]).date.max().date()) if daily else None
@@ -691,7 +991,7 @@ def install(app: FastAPI, b: Backend) -> None:
             info["feed_stale_after_seconds"] = config.storage.stale_after_seconds
         except Exception:      # noqa: BLE001
             info["upstox_token_saved_at"] = None
-        live = _live_prices(b)
+        live = _live_prices(b) if live_ok else {}
         newest = max((v["updated_at"] for v in live.values() if v["updated_at"]), default=None)
         info["live_prices"] = len(live)
         info["live_newest"] = newest
@@ -704,8 +1004,10 @@ def install(app: FastAPI, b: Backend) -> None:
                 if day.weekday() < 5 and calendar.is_trading_day(day) is False:
                     upcoming.append(str(day))
             info["calendar"] = {"next_holidays": upcoming[:5]}
-        info["scheduler"] = b.scheduler.status() if b.scheduler is not None else None
-        info["upstox_web_login"] = b.upstox_web_login
+        info["scheduler"] = b.scheduler.status() if b.scheduler is not None and user == base.owner_name() else None
+        info["upstox_web_login"] = b.upstox_web_login and live_ok
+        if not live_ok:
+            info["upstox_token_saved_at"] = None
         return info
 
 

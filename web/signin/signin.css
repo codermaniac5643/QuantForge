@@ -155,9 +155,9 @@ h1 .wave { display: inline-block; transform-origin: 70% 80%; animation: wave 2.2
 
 .field { display: block; margin-bottom: 0.875rem; }
 .field > span:first-child { display: block; font-size: 0.75rem; font-weight: 600; color: var(--ink-soft); margin-bottom: 0.375rem; }
-.box { position: relative; }
+.box { position: relative; display: block; }
 .box input {
-  width: 100%; height: 2.75rem; padding: 0 0.875rem; font: 0.875rem var(--sans); color: var(--ink);
+  display: block; width: 100%; height: 2.75rem; padding: 0 0.875rem; font: 0.875rem var(--sans); color: var(--ink);
   background: var(--field); border: 1.5px solid #E3DEF2; border-radius: 0.625rem; outline: none;
   transition: border-color 0.2s, box-shadow 0.25s, transform 0.25s var(--spring);
 }

@@ -1,11 +1,4 @@
-# QuantForge for Render: build the web app, then the Python service.
-FROM node:22-slim AS web
-WORKDIR /build
-COPY package.json package-lock.json ./
-RUN npm ci
-COPY web/ui web/ui
-RUN npm run ui:build
-
+# QuantForge for Render: the Python service, serving the web pages as plain files (no build step).
 FROM python:3.13-slim
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 TZ=Asia/Kolkata
 WORKDIR /app
@@ -20,8 +13,10 @@ COPY backtest_rankings backtest_rankings
 COPY docs/reviews docs/reviews
 COPY web/charts web/charts
 COPY web/signin web/signin
+COPY web/welcome web/welcome
+COPY web/home web/home
+COPY web/app web/app
 COPY deploy/start.sh deploy/start.sh
-COPY --from=web /build/web/ui/dist web/ui/dist
 RUN chmod +x deploy/start.sh
 EXPOSE 10000
 CMD ["deploy/start.sh"]

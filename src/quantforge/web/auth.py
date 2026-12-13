@@ -26,11 +26,12 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from quantforge.auth.service import AuthError, AuthService, SignIn
+from quantforge.web.workspace import CURRENT_USER
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 PUBLIC_EXACT = {"/api/auth/login", "/api/auth/signup", "/api/auth/options", "/signin", "/signin/",
-                "/prices/callback"}
-PUBLIC_PREFIX = ("/signin/",)
+                "/welcome", "/welcome/", "/prices/callback", "/api/plans"}
+PUBLIC_PREFIX = ("/signin/", "/welcome/")
 CSRF_HEADER = "x-csrf-token"
 
 
@@ -67,6 +68,9 @@ def install(app: FastAPI, service: AuthService, signin_dir: Path, extra_hosts: s
     def refuse(request: Request, error: AuthError) -> Response:
         if request.url.path.startswith("/api/"):
             return clear(JSONResponse({"detail": str(error)}, status_code=error.status))
+        if request.url.path == "/":
+            # A first-time visitor sees what QuantForge is before being asked to sign in.
+            return clear(RedirectResponse("/welcome/", status_code=303))
         target = _safe_next(request.url.path + (f"?{request.url.query}" if request.url.query else ""))
         return clear(RedirectResponse(f"/signin/?next={target}", status_code=303))
 
@@ -89,6 +93,7 @@ def install(app: FastAPI, service: AuthService, signin_dir: Path, extra_hosts: s
             if not hmac.compare_digest(sent.encode(), principal.csrf.encode()):
                 return JSONResponse({"detail": "missing or wrong CSRF token: reload the page"}, status_code=403)
         request.state.user = principal
+        CURRENT_USER.set(principal.username)       # from here on, this request sees only this person's data
         return await call_next(request)
 
     async def credentials(request: Request) -> tuple[str, str] | Response:
@@ -103,7 +108,10 @@ def install(app: FastAPI, service: AuthService, signin_dir: Path, extra_hosts: s
             return JSONResponse({"detail": "too large"}, status_code=413)
         try:
             data = json.loads(body)
-            return str(data["username"]), str(data["password"])
+            who = data.get("username") or data.get("email")      # sign in with either (sign-up always sends a username)
+            if not who:
+                raise KeyError("username")
+            return str(who), str(data["password"])
         except (ValueError, KeyError, TypeError):
             return JSONResponse({"detail": "send username and password"}, status_code=400)
 
@@ -123,8 +131,12 @@ def install(app: FastAPI, service: AuthService, signin_dir: Path, extra_hosts: s
         sent = await credentials(request)
         if isinstance(sent, Response):
             return sent
+        email = None
         try:
-            done = await run_in_threadpool(service.sign_up, *sent, request.headers.get("user-agent"))
+            email = json.loads(await request.body()).get("email")      # optional
+            if email is not None and not isinstance(email, str):
+                raise AuthError("that does not look like an email address", 400)
+            done = await run_in_threadpool(service.sign_up, *sent, request.headers.get("user-agent"), email)
         except AuthError as error:
             return JSONResponse({"detail": str(error)}, status_code=error.status)
         return signed_in(done)
@@ -153,6 +165,7 @@ def install(app: FastAPI, service: AuthService, signin_dir: Path, extra_hosts: s
     @app.get("/api/auth/me")
     def me(request: Request) -> dict:
         user = request.state.user
-        return {"username": user.username, "expires_at": user.expires_at.isoformat()}
+        return {"username": user.username, "expires_at": user.expires_at.isoformat(),
+                "email": service.email_of(user.username), "is_admin": service.is_admin(user.username)}
 
     app.mount("/signin", StaticFiles(directory=signin_dir, html=True), name="signin")

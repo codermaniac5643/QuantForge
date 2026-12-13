@@ -6,7 +6,8 @@ DATA_DIR="${DATA_DIR:-/data}"
 cd /app
 
 for d in market_data paper_accounts research_library backtest_results \
-         auth_data prices_data logs agent_chat agent_notes agent_spend research_log; do
+         auth_data prices_data logs agent_chat agent_notes agent_spend research_log \
+         backtest_contracts backtest_experiments backtest_rankings outputs workspaces docs/reviews; do
   mkdir -p "$DATA_DIR/$d"
   if [ -d "$d" ] && [ ! -L "$d" ]; then
     # Files baked into the image (research_log) seed an empty disk folder.

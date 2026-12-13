@@ -1,0 +1,271 @@
+// Research: bring a paper in (PDF upload or arXiv), the library, one paper's journey from
+// imported to approved, a spec's review sheet and decision, the pipeline board, and the jobs.
+// Extraction costs money: it always asks first and names the cost.
+'use strict';
+
+const JOURNEY = ['imported', 'downloaded', 'processed', 'extracted', 'under review', 'approved'];
+const MAX_PDF = 50 * 1024 * 1024;
+const sourceOf = p => (p.arxiv_id ? `arXiv ${p.arxiv_id}` : (p.sources && p.sources[0] && p.sources[0].source_name || '—').replace(/_/g, ' '));
+
+// ── import ──────────────────────────────────────────────────────────────────
+PAGES.importPaper = view => {
+  let file = null;
+  const fileName = h('span', {class: 'file'});
+  const picker = h('input', {type: 'file', accept: 'application/pdf,.pdf'});
+  const choose = f => {
+    file = f || null;
+    fileName.textContent = file ? `${file.name}, ${(file.size / 1048576).toFixed(1)} MB` : '';
+  };
+  picker.addEventListener('change', () => choose(picker.files[0]));
+  const drop = h('label', {class: 'drop'}, picker,
+    h('b', {}, 'Drop a PDF here or choose one'), h('span', {}, 'Up to 50 MB'), fileName);
+  ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, () => drop.classList.remove('over')));
+  drop.addEventListener('drop', e => { e.preventDefault(); choose(e.dataTransfer.files[0]); });
+
+  const title = h('input', {class: 'input', placeholder: 'As printed on the paper', required: true});
+  const abstract = h('textarea', {class: 'input', rows: '3'});
+  const linkIn = h('input', {class: 'input', type: 'url', placeholder: 'https://'});
+  const agreed = h('input', {type: 'checkbox'});
+  const problem = h('div');
+  const upload = btn('Upload and read', {kind: 'go', size: 'lg', onClick: async () => {
+    problem.replaceChildren();
+    const say = t => problem.replaceChildren(banner('error', t));
+    if (!file) return say('Choose a PDF first.');
+    if (file.size > MAX_PDF) return say('The PDF is larger than 50 MB.');
+    if (title.value.trim().length < 3) return say('Give the title as printed on the paper.');
+    if (!agreed.checked) return say('Confirm you may use this paper and agree to how it is processed.');
+    const qs = new URLSearchParams({title: title.value.trim(), abstract: abstract.value.trim(), source: 'user_supplied'});
+    if (linkIn.value.trim()) qs.set('source_url', linkIn.value.trim());
+    try {
+      const job = await busy(upload, () => api.postFile(`/api/papers/upload?${qs}`, file));
+      toast(`Started: ${job.label}. It is split into sections next.`);
+      go('jobs');
+    } catch (e) { say(errText(e)); }
+  }});
+
+  const arxiv = h('input', {class: 'input', placeholder: '2412.14361'});
+  const importArxiv = async () => {
+    if (!arxiv.value.trim()) return;
+    const job = await act('/api/papers/arxiv', {arxiv_id: arxiv.value.trim()}, j => `Started: ${j.label}. The PDF downloads next.`, fromArxiv);
+    if (job) { arxiv.value = ''; go('jobs'); }
+  };
+  arxiv.addEventListener('keydown', e => { if (e.key === 'Enter') importArxiv(); });
+  const fromArxiv = btn('Import', {size: 'lg', onClick: importArxiv});
+
+  view.replaceChildren(
+    pageHead({title: 'Import a paper', sub: 'Bring in a research paper. QuantForge reads it, splits it into sections and, when you ask, extracts the trading rules it states.'}),
+    h('div', {class: 'split'},
+      h('div', {class: 'stack'},
+        panel({title: 'Upload a PDF', sub: 'Up to 50 MB. Importing and reading are free.'},
+          drop,
+          field('Title', title),
+          field('Abstract', abstract, {optional: true, hint: 'Helps the screener decide whether the paper holds a strategy.'}),
+          field('Link', linkIn, {optional: true}),
+          h('label', {class: 'check'}, agreed, h('span', {}, 'I may use this paper, and I agree that its text is sent to the model provider to extract rules. ',
+            h('a', {class: 'link', href: '#/legal/privacy'}, 'Privacy policy'))),
+          problem,
+          h('div', {class: 'row'}, upload)),
+        panel({title: 'From arXiv', sub: 'Adds the paper and downloads its PDF. A paper already in the library is not added twice.'},
+          field('arXiv id or link', arxiv),
+          h('div', {class: 'row'}, fromArxiv))),
+      h('aside', {}, panel({title: 'What happens next', sub: 'From PDF to rules you can backtest.', soft: true},
+        h('div', {class: 'how'}, [
+          ['Read', 'The PDF is split into sections. Free.'],
+          ['Screen', 'A cheap model call checks the abstract for a strategy.'],
+          ['Extract', 'Paid model calls pull out only the rules the paper states. You confirm first.'],
+          ['Review', 'You compare the rules with the PDF, then approve or reject.'],
+        ].map(([name, what], i) => h('div', {}, h('span', {class: 'num'}, String(i + 1)), h('div', {}, h('b', {}, name), h('span', {}, what)))))))));
+  reveal(view);
+};
+
+// ── the library ─────────────────────────────────────────────────────────────
+const STEPS = ['all', 'imported', 'downloaded', 'processed', 'extracted', 'under review', 'approved', 'rejected'];
+
+PAGES.papers = (view, route) => screen(view, () => api.get('/api/papers'), papers => {
+  const step = route.query.get('step') || 'all';
+  const shown = papers.filter(p => step === 'all' || p.step === step);
+  const counts = Object.fromEntries(STEPS.map(s => [s, s === 'all' ? papers.length : papers.filter(p => p.step === s).length]));
+  return [
+    pageHead({title: 'Papers', sub: `${papers.length} in the library`, actions: btn('Import a paper', {kind: 'go', href: '#/papers/import'})}),
+    stats([
+      {label: 'In the library', count: {value: papers.length}},
+      {label: 'Read', count: {value: papers.filter(p => !['imported', 'downloaded'].includes(p.step)).length}},
+      {label: 'With a spec', count: {value: papers.filter(p => p.specs.length).length}},
+      {label: 'Approved', count: {value: counts.approved}},
+    ]),
+    panel({title: 'Library', end: select({label: 'Step', value: step, size: 'sm', hideLabel: true,
+      options: STEPS.map(s => ({value: s, label: `${s === 'all' ? 'Every step' : s} (${counts[s]})`})),
+      onChange: v => go('papers', {step: v === 'all' ? null : v})})},
+      table({rows: shown,
+        empty: papers.length ? empty('No paper is at this step', 'Pick another step.')
+          : empty('The library is empty', 'Import a paper to start.', btn('Import a paper', {kind: 'go', href: '#/papers/import'})),
+        cols: [
+          {head: 'Title', wrap: true, cell: p => link(p.title, href(`papers/${p.id}`))},
+          {head: 'Source', cell: p => h('span', {class: 'note'}, sourceOf(p))},
+          {head: 'Step', cell: p => h('span', {class: 'row'}, tag(p.step), p.job && tag(p.job.state))},
+          {head: 'Specs', end: true, cell: p => mono(String(p.specs.length))},
+          {head: 'Updated', end: true, cell: p => mono(fmt.date(p.updated_at))},
+        ]})),
+  ];
+});
+
+// ── one paper ───────────────────────────────────────────────────────────────
+PAGES.paper = (view, id) => screen(view, () => api.get(`/api/papers/${q(id)}`), (p, reload) => {
+  const running = p.jobs.find(j => j.state === 'queued' || j.state === 'running');
+  if (running) every(4000, reload);
+  const at = JOURNEY.indexOf(p.step);
+  const authors = (p.authors || []).map(a => (typeof a === 'string' ? a : a.name)).slice(0, 6).join(', ');
+  const doAct = (path, message) => async e => { if (await act(path, {}, message, e.currentTarget)) setTimeout(reload, 600); };
+
+  const extract = async e => {
+    const button = e.currentTarget;
+    Plan.forget();
+    let me, keys;
+    try { [me, keys] = await Promise.all([Plan.mine(), api.get('/api/me/keys')]); } catch (err) { return toast(errText(err), true); }
+    const own = keys.keys.filter(k => k.saved).map(k => k.label);
+    const x = me.extractions;
+    const counted = !me.is_owner && x.limit != null;
+    if (counted && x.left === 0 && !own.length)
+      return upgradePrompt({code: 'limit_reached', feature: 'extractions', limit: x.limit, used: x.used, per: x.per, needed_plan: 'pro'});
+    const paysMoney = me.is_owner || own.length > 0;
+    const ok = await ask({
+      title: 'Start a paid extraction?',
+      body: [
+        h('p', {}, 'It runs the screener, then the routing, extraction and validation model calls, then the deterministic guards.'),
+        counted && h('p', {}, h('b', {}, `This uses 1 of your ${x.left} remaining extractions`), ` (${x.limit} ${x.per === 'month' ? 'a month' : 'in total'}). A run that fails is not counted.`),
+        own.length > 0 && h('p', {}, `You saved your own ${own.join(' and ')} key. If extraction runs on that provider, it is billed to your account and not counted.`),
+        paysMoney && h('p', {}, h('b', {}, `Cost: ${p.extraction_cost}.`)),
+        p.specs.length > 0 && banner('warn', `This paper already has ${p.specs.length} spec(s). A new run makes another version.`),
+      ],
+      check: paysMoney ? 'I understand this run costs money.' : 'Use one of my extractions.',
+      confirm: 'Extract (paid)',
+    });
+    if (ok && await act(`/api/papers/${q(p.id)}/extract`, {confirm_paid: true}, 'Extraction started.', button)) { Plan.forget(); setTimeout(reload, 600); }
+  };
+
+  return [
+    pageHead({title: p.title, tags: tag(p.step), sub: [p.arxiv_id ? `arXiv ${p.arxiv_id}` : sourceOf(p), p.doi, authors].filter(Boolean).join(', ')}),
+    panel({title: 'Where it is', soft: true},
+      h('ol', {class: 'steps', style: {'--n': JOURNEY.length}}, JOURNEY.map((s, i) =>
+        h('li', {class: [i <= at ? 'done' : '', i === at ? 'now' : '', p.step === 'rejected' && i === at ? 'bad' : ''].join(' '), style: {'--i': i}},
+          h('i', {}, i < at || (i === at && s === 'approved') ? '✓' : String(i + 1)), s))),
+      p.step === 'rejected' && banner('error', 'The latest spec was rejected', 'Extract again to make a new version.'),
+      running && banner('', `Running: ${running.label}`, 'This page refreshes on its own until it ends.'),
+      h('div', {class: 'row'},
+        !p.has_pdf && p.arxiv_id && btn('Download the PDF', {disabled: Boolean(running), onClick: doAct(`/api/papers/${q(p.id)}/acquire`, 'Downloading the PDF.')}),
+        p.has_pdf && p.state !== 'processed' && btn('Read the PDF', {disabled: Boolean(running), onClick: doAct(`/api/papers/${q(p.id)}/process`, 'Splitting the PDF into sections.')}),
+        p.state === 'processed' && btn(p.specs.length ? 'Extract again (paid)' : 'Extract the strategy (paid)', {kind: 'go', disabled: Boolean(running), onClick: extract})),
+      note('Importing, downloading and reading are free. Extraction makes paid model calls and asks first.')),
+    panel({title: 'Specs', sub: 'Each extraction makes a version. Open one to review it against the PDF.'},
+      table({rows: p.specs, empty: empty('No spec yet', 'Read the PDF, then extract the strategy.'), cols: [
+        {head: 'Version', cell: s => link(`v${s.version}, ${s.variant}`, href(`specs/${s.id}`))},
+        {head: 'Status', cell: s => tag(s.status)},
+        {head: 'Completeness', cell: s => h('span', {class: 'note'}, (s.completeness || '—').replace(/_/g, ' '))},
+        {head: 'Reviewed by', cell: s => h('span', {class: 'note'}, s.reviewed_by || '—')},
+        {head: 'Made', end: true, cell: s => mono(fmt.date(s.created_at))},
+      ]})),
+    p.abstract && panel({title: 'Abstract'}, h('p', {class: 'prose'}, p.abstract)),
+    p.jobs.length > 0 && panel({title: 'Jobs for this paper'}, jobList(p.jobs)),
+  ];
+});
+
+// ── a spec ──────────────────────────────────────────────────────────────────
+PAGES.spec = (view, id) => screen(view, () => api.get(`/api/specs/${q(id)}`), (s, reload) => {
+  const decidable = s.status === 'draft' || s.status === 'under_review';
+  const passed = s.checklist.filter(c => c.passed).length;
+  const approve = async e => {
+    const button = e.currentTarget;
+    const ok = await ask({title: 'Approve this spec?', body: h('p', {}, 'Approval lets this spec become a backtest contract.'),
+      check: 'I compared every listed formula with the PDF.', confirm: 'Approve'});
+    if (ok && await act(`/api/specs/${q(id)}/approve`, {formulas_checked: true}, 'Spec approved.', button)) reload();
+  };
+  const reject = async e => {
+    const button = e.currentTarget;
+    const notes = await ask({title: 'Reject this spec?', field: 'What needs correcting', confirm: 'Reject', danger: true});
+    if (typeof notes === 'string' && await act(`/api/specs/${q(id)}/reject`, {notes}, 'Spec rejected.', button)) reload();
+  };
+  const share = s.checklist.length ? passed / s.checklist.length : 0;
+  return [
+    pageHead({title: `Spec v${s.version}, ${s.variant}`, tags: tag(s.status), sub: link('Open the paper', href(`papers/${s.paper_id}`)),
+      actions: decidable && [btn('Reject', {kind: 'danger', onClick: reject}), btn('Approve', {kind: 'go', onClick: approve})]}),
+    s.load_error && banner('error', 'The spec file could not be read', s.load_error),
+    decidable && banner('', 'Compare every formula and parameter with the PDF pages the sheet cites before approving.'),
+    stats([
+      {label: 'Checks passing', value: `${passed} of ${s.checklist.length}`, tone: s.checklist_passed ? 1 : -1},
+      {label: 'Completeness', value: (s.completeness_class || '—').replace(/_/g, ' ')},
+      {label: 'Extracted by', value: s.extracted_by || '—'},
+      {label: 'Reviewed by', value: s.reviewed_by || '—'},
+    ]),
+    panel({title: 'Checklist', sub: `${passed} of ${s.checklist.length} checks pass`,
+      end: h('div', {style: {width: '10rem'}}, h('div', {class: `meter${share < 1 ? ' bad' : ''}`, style: {'--w': `${share * 100}%`}}))},
+      table({rows: s.checklist, cols: [
+        {head: 'Check', cell: c => mono(String(c.number))},
+        {head: 'What it checks', wrap: true, cell: c => c.description},
+        {head: 'Result', cell: c => tag(c.passed ? 'pass' : 'fail')},
+        {head: 'Detail', wrap: true, cell: c => h('span', {class: 'note'}, c.detail)},
+      ]})),
+    panel({title: 'Review sheet', sub: 'The rules, formulas, evidence and flags, with the page each came from.'}, markdown(s.sheet)),
+  ];
+});
+
+// ── jobs ────────────────────────────────────────────────────────────────────
+function jobList(jobs) {
+  let open = jobs[0] && jobs[0].id;
+  const box = h('div', {class: 'stack'});
+  const draw = () => box.replaceChildren(...jobs.map(j => h('div', {class: 'job'},
+    h('div', {class: 'row between'},
+      h('div', {class: 'row'}, tag(j.state), h('b', {}, j.label), h('span', {class: 'faint'}, `${fmt.when(j.started_at || j.created_at)}, by ${j.by}`)),
+      btn(open === j.id ? 'Hide output' : 'Show output', {size: 'sm', onClick: () => { open = open === j.id ? null : j.id; draw(); }})),
+    open === j.id && codeBlock(j.output || 'No output yet.', {wrap: true, max: '24rem'}))));
+  draw();
+  return box;
+}
+
+PAGES.jobs = view => screen(view, () => api.get('/api/jobs'), (jobs, reload) => {
+  const live = jobs.some(j => j.state === 'queued' || j.state === 'running');
+  if (live) every(3000, reload);
+  return [
+    pageHead({title: 'Jobs', sub: 'Imports, downloads, reading and extractions run on the server one at a time. Their output shows here.'}),
+    panel({title: live ? 'Running now' : 'Recent jobs', end: live && h('span', {class: 'live on'}, h('i'), 'refreshing')},
+      jobs.length ? jobList([...jobs].reverse())
+        : empty('No jobs since the server started', 'Import a paper to start one.', btn('Import a paper', {kind: 'go', href: '#/papers/import'}))),
+  ];
+});
+
+// ── the pipeline board ──────────────────────────────────────────────────────
+PAGES.pipeline = view => screen(view, async () => {
+  const [papers, contracts, runs, overview] = await Promise.all([
+    api.get('/api/papers'), api.get('/api/contracts'), api.get('/api/backtests'), api.get('/api/overview')]);
+  return {papers, contracts, runs, overview};
+}, ({papers, contracts, runs, overview}) => {
+  const withSpecs = papers.filter(p => p.specs.length);
+  const waiting = overview.reviews_waiting.reduce((n, r) => n + r.orders, 0);
+  const toReview = papers.filter(p => p.step === 'under review' || p.step === 'extracted');
+  const column = (title, count, tiles, more) => h('div', {class: 'panel reveal'},
+    h('div', {class: 'panel-head'}, h('div', {}, h('h2', {}, title)), h('span', {class: 'tag purple'}, String(count))),
+    h('div', {class: 'stack'}, tiles.length ? tiles : note('Nothing yet.'), more));
+  return [
+    pageHead({title: 'Pipeline', sub: `From paper to spec to contract to backtest to paper trading. Prices recorded through ${fmt.date(overview.data_through)}.`}),
+    stats([
+      {label: 'Papers', count: {value: papers.length}, note: `${withSpecs.length} with a spec`},
+      {label: 'Specs to review', count: {value: toReview.length}, warn: toReview.length > 0},
+      {label: 'Contracts', count: {value: contracts.length}},
+      {label: 'Backtest runs', count: {value: runs.length}},
+      {label: 'Orders waiting for you', count: {value: waiting}, warn: waiting > 0},
+    ]),
+    h('div', {class: 'grid', style: {'--min': '15rem'}},
+      column('Paper to spec', withSpecs.length, withSpecs.slice(0, 6).map(p => {
+        const spec = p.specs[p.specs.length - 1];
+        return h('a', {class: 'tile', href: href(`papers/${p.id}`)}, h('b', {}, fmt.short(p.title, 44)), h('span', {class: 'row'}, tag(p.step), `spec v${spec.version}`));
+      }), papers.length > withSpecs.length && link(`${papers.length - withSpecs.length} more papers without a spec`, '#/papers')),
+      column('Contract', contracts.length, contracts.slice(0, 7).map(c =>
+        h('a', {class: 'tile', href: href(`contracts/${c.name}`)}, h('b', {}, fmt.short(c.title, 44)), h('span', {}, `${c.bar || 'daily'} bars`)))),
+      column('Backtest', runs.length, runs.slice(0, 6).map(r =>
+        h('a', {class: 'tile', href: href(`backtests/${r.id}`)}, h('b', {}, fmt.short(r.id.replace(/_[0-9a-f]{12}$/, '').replace(/_/g, ' '), 44)),
+          h('span', {}, `${fmt.inr(r.starting_capital)} to `, signed(r.final_capital - r.starting_capital, fmt.inr(r.final_capital)), `, ${fmt.pct(r.cagr_pct)} a year`)))),
+      column('Paper trading', overview.accounts.length, overview.accounts.map(a =>
+        h('a', {class: 'tile', href: href(`accounts/${a.account}`)}, h('b', {}, fmt.nice(a.account)),
+          h('span', {}, `${fmt.inr(a.value)}${a.exam_day != null ? `, exam day ${a.exam_day}` : ''}${a.frozen ? ', frozen' : ''}`))))),
+  ];
+});

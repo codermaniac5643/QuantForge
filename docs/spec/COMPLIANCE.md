@@ -3,7 +3,7 @@
 **Document:** `docs/spec/COMPLIANCE.md`
 **Purpose:** Where each of the 14 "don't get sued" checks is met, so a change that breaks one is easy to see.
 
-These are drafts written from what the code does. They are not legal advice. Before QuantForge is opened to the public, a lawyer should read `web/ui/src/pages/Legal.tsx`, and the operator's own name and contact route must be added (the pages say "ask whoever runs this QuantForge" until then).
+These are drafts written from what the code does. They are not legal advice. Before QuantForge is opened to the public, a lawyer should read `web/app/legal.js`, and the operator's own name and contact route must be added (the pages say "ask whoever runs this QuantForge" until then).
 
 | # | Check | Status | Where |
 |---|---|---|---|

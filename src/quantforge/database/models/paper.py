@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timezone
 from sqlalchemy import (
     String, Text, Date, DateTime, Integer, Float,
-    Boolean, JSON, Enum as SAEnum, UniqueConstraint
+    Boolean, JSON, Enum as SAEnum, Index, text
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -28,6 +28,8 @@ class PaperRecord(Base):
     )
     doi: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     arxiv_id: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    # Whose library this paper is in. NULL (added from a terminal) belongs to the owner account.
+    owner: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
 
     # --- Bibliographic Metadata ---
     title: Mapped[str] = mapped_column(Text, nullable=False)
@@ -82,8 +84,9 @@ class PaperRecord(Base):
 
     __table_args__ = (
         # Prevent duplicate papers by DOI or arXiv ID
-        UniqueConstraint("doi", name="uq_papers_doi"),
-        UniqueConstraint("arxiv_id", name="uq_papers_arxiv_id"),
+        # (two people may each hold the same paper: unique within one owner's library)
+        Index("uq_papers_owner_doi", text("coalesce(owner, '')"), "doi", unique=True),
+        Index("uq_papers_owner_arxiv_id", text("coalesce(owner, '')"), "arxiv_id", unique=True),
     )
 
     def __repr__(self) -> str:

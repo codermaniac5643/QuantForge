@@ -32,6 +32,8 @@ EVIDENCE-FIRST RULES (mandatory):
 14. Cite the source location (section and page) for EVERY extracted rule. Use the paper's own section number from the heading (e.g. "Section 3.1.2, p.4") and the page from the nearest preceding [page N] marker. Never use the bracketed "[Section <index>]" number — that is an internal index.
 15. Indicator definitions must include: lookback period, input series, multiplier (if applicable), smoothing type, comparison operator, and offset/lag. Mark each missing parameter explicitly in the notes field.
 
+18. Record each rule once. Do not restate a conclusion, motivation or summary sentence as a rule, and do not write two rules that say the same thing in different words.
+
 EQUATION GRANULARITY (mandatory):
 Every numbered equation or formula the paper gives is its own rule with its own "formula" field, including definitions of intermediate quantities (bands, thresholds, stops) and the final entry/exit condition. Do not merge several equations into one rule and do not skip an equation because another rule mentions it.
 
@@ -74,7 +76,7 @@ market_eligibility is a MARKET-LEVEL gate (regime, exposure), not a trade-level 
 - Liquidity, volume, or price minimums
 - Market-cap or sector filters
 - Momentum or relative-strength ranking criteria
-- Rebalancing frequency for the universe
+- How the universe itself changes (membership rules, additions, removals). How often positions are rebalanced belongs in portfolio, not here.
 The tradable universe counts even when the paper describes it in a "Data" section: which instruments or portfolios are traded (e.g. "48 industry portfolios"), how members are assigned to them, and when they are removed. Extract those here as well as noting the data source in backtesting.""",
 
     "entry_signal": """Capture for each rule:
@@ -102,18 +104,18 @@ If the paper has multiple confirmation layers, capture each separately.""",
 IMPORTANT: Record each rule ONCE, in the single pillar it belongs to. A trailing stop or stop-loss that closes positions belongs in exit, and a leverage or exposure cap belongs in position_sizing; do NOT repeat them here. A fixed stop-loss measured from the entry price (a percentage, ATR multiple or amount set when the position is opened) IS risk management: record it here, and say it is measured from the entry price. Trailing stops and indicator-band exits belong in exit. Otherwise use risk_management only for limits that are not already an exit trigger or a sizing cap (drawdown limits, concentration limits, hedges). If there are none, set present to false.""",
 
     "exit": """Capture:
-- Rebalancing schedule
 - Profit target rules
 - Trailing-stop and indicator-based exit triggers, including the band or level formulas that define them (record them here once; a fixed stop-loss set from the entry price belongs in risk_management)
 - Time-based exits
 - Regime-based exits
+- Complementary exits: when the paper says what happens if the entry condition is not met or stops holding (for example "otherwise hold cash", "sell when the signal turns negative", "move to cash"), record that as its own exit rule. Do not merge it into the entry rule.
 If only rebalancing is described with no stop rules, record that explicitly.""",
 
     "portfolio": """Capture:
 - Number of positions held
 - Long/short allocation
 - Sector or factor exposure limits
-- Rebalancing frequency and method
+- Rebalancing frequency and timing (how often, and on which date or event) and method. Record it here, once, not in asset_selection or exit.
 - Cash allocation rules""",
 
     "backtesting": """Capture:
@@ -121,7 +123,7 @@ If only rebalancing is described with no stop rules, record that explicitly.""",
 - Data source and frequency
 - Universe description for the backtest
 - Do NOT write measured performance (returns, volatility, Sharpe, drawdown, alpha, beta, trade counts, table values) as rules, and no rule saying a metric "is reported" or an experiment "is evaluated". Measured numbers go in reported_results.
-- Transaction cost assumptions (or note if not stated using missing_note)
+- Transaction cost assumptions, including how they are applied (for example a percentage of the traded amount, charged on each change in position) as the paper states it anywhere in the supplied sections. A statement that results include costs is not enough when the paper also says how they are charged. If not stated, use missing_note
 - Benchmark used (or note if not stated using missing_note)
 - Experiment variants (if the paper tests multiple configurations)
 - Regressions that test predictability or compare strategies are analysis: record them here, never in a trading pillar

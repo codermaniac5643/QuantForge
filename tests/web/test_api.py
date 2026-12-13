@@ -40,10 +40,13 @@ class FakeRuntime:
 
 class FakeRunner:
     def __init__(self, outputs=None) -> None:
-        self.runs, self.outputs = [], outputs or {}
+        self.runs, self.outputs, self.envs = [], outputs or {}, []
 
-    def __call__(self, args, cwd, timeout):
+    def __call__(self, args, cwd, timeout, env=None):
         self.runs.append(list(args))
+        self.envs.append(env)
+        if env and "OPENAI_API_KEY" in env:
+            return 0, "used " + env["OPENAI_API_KEY"]      # a careless command that echoes the key
         return self.outputs.get(args[1], (0, "{}"))
 
 
@@ -65,6 +68,27 @@ def open_account(accounts: Path, account_id: str = "paper_test") -> Path:
     return folder
 
 
+def add_paper(session_factory, owner: str | None = TEST_USER, title: str = "A paper") -> str:
+    from quantforge.database.models.paper import PaperRecord
+
+    with session_factory() as db:
+        row = PaperRecord(title=title, state="processed", owner=owner, authors=[], keywords=[], sources=[])
+        db.add(row)
+        db.commit()
+        return str(row.id)
+
+
+def add_spec(session_factory, paper_id: str) -> str:
+    from quantforge.database.models.strategy import StrategyRecord
+
+    with session_factory() as db:
+        row = StrategyRecord(paper_id=uuid.UUID(paper_id), version=1, variant="base", completeness_class="complete",
+                             extracted_by="test")
+        db.add(row)
+        db.commit()
+        return str(row.id)
+
+
 @pytest.fixture
 def setup(auth_service, session_factory, tmp_path):
     root = tmp_path / "root"
@@ -84,7 +108,7 @@ def setup(auth_service, session_factory, tmp_path):
                      extra_hosts={"testserver"}, backend=backend, app_dir=built)
     client = TestClient(app)
     return SimpleNamespace(client=client, runtime=runtime, runner=runner, cli=cli, folder=folder,
-                           backend=backend, root=root)
+                           backend=backend, root=root, session_factory=session_factory)
 
 
 def test_every_app_route_needs_sign_in_and_changes_need_csrf(setup):
@@ -100,7 +124,8 @@ def test_every_app_route_needs_sign_in_and_changes_need_csrf(setup):
     assert web.post("/api/accounts/paper_test/freeze", json={"reason": "x"}).status_code == 403
     web.headers["X-CSRF-Token"] = token
     assert web.get("/app/").status_code == 200 and "/app/assets/x.js" in web.get("/app/").text
-    assert web.get("/", follow_redirects=False).headers["location"] == "/app/"
+    home = web.get("/", follow_redirects=False)
+    assert home.status_code == 200 and '<script src="/home/home.js"></script>' in home.text
 
 
 def test_replays_are_labelled_and_kept_apart_from_live_accounts(setup):
@@ -154,13 +179,13 @@ def test_only_the_chart_page_may_be_framed_and_only_by_this_server(setup):
         assert "frame-ancestors 'none'" in page.headers["content-security-policy"], path
 
 
-def test_app_page_says_how_to_build_when_the_build_is_missing(auth_service, session_factory, tmp_path):
+def test_app_page_says_what_is_missing_when_the_app_is_missing(auth_service, session_factory, tmp_path):
     app = create_app(ROOT, data_dir=tmp_path / "data", accounts_dir=tmp_path, auth=auth_service,
                      extra_hosts={"testserver"}, app_dir=tmp_path / "missing")
     web = TestClient(app)
     sign_in(web)
     page = web.get("/app/")
-    assert page.status_code == 503 and "npm run ui:build" in page.text
+    assert page.status_code == 503 and "web/app/index.html" in page.text
 
 
 def test_overview_and_account_detail(setup):
@@ -231,11 +256,11 @@ def test_agent_requests_are_decided_as_owner(setup):
 def test_extraction_is_paid_and_must_be_confirmed(setup):
     web = setup.client
     sign_in(web)
-    paper_id = str(uuid.uuid4())
+    paper_id = add_paper(setup.session_factory)
     refused = web.post(f"/api/papers/{paper_id}/extract", json={})
     assert refused.status_code == 400 and "paid" in refused.json()["detail"]
     job = web.post(f"/api/papers/{paper_id}/extract", json={"confirm_paid": True}).json()
-    assert job["kind"] == "extract" and job["by"] == TEST_USER and "args" not in job
+    assert job["kind"] == "extract" and job["by"] == TEST_USER and "args" not in job and "env" not in job
     assert setup.backend.jobs.wait()
     assert setup.runner.runs == [["strategy", "extract", "single", paper_id, "--json"]]
 
@@ -270,7 +295,7 @@ def test_pdf_upload_is_checked_and_its_temp_file_removed(setup):
 def test_spec_decisions_name_the_signed_in_reviewer(setup):
     web = setup.client
     sign_in(web)
-    spec_id = str(uuid.uuid4())
+    spec_id = add_spec(setup.session_factory, add_paper(setup.session_factory))
     assert web.post(f"/api/specs/{spec_id}/approve", json={}).status_code == 400
     assert web.post(f"/api/specs/{spec_id}/approve", json={"formulas_checked": True}).status_code == 200
     assert web.post(f"/api/specs/{spec_id}/reject", json={}).status_code == 400
@@ -278,7 +303,7 @@ def test_spec_decisions_name_the_signed_in_reviewer(setup):
     assert setup.cli.runs == [
         ["strategy", "review", "approve", spec_id, "--reviewer", TEST_USER, "--yes", "--formulas-checked"],
         ["strategy", "review", "reject", spec_id, "--reviewer", TEST_USER, "--notes", "formula 3 is wrong"]]
-    assert web.get(f"/api/specs/{spec_id}").status_code == 404
+    assert web.get(f"/api/specs/{uuid.uuid4()}").status_code == 404
 
 
 def test_backtest_runs_show_final_capital(setup):
@@ -350,3 +375,299 @@ def test_strategies_link_rules_runs_and_paper_accounts(setup):
     assert web.get("/api/strategies/nope").status_code == 404
     assert web.get("/api/strategies/compare?runs=mine_run,../x").status_code == 404
     assert web.get("/api/strategies/compare?runs=mine_run").json()[0]["run"] == "mine_run"
+
+
+# ── each person's own API keys ──────────────────────────────────────────────
+
+OPENAI_KEY = "sk-test-abcdefghijklmnopqrstuvwxyz1234"
+
+
+def test_a_saved_key_is_encrypted_and_only_its_last_four_come_back(setup, session_factory):
+    from quantforge.database.models.auth import UserApiKeyRecord
+
+    sign_in(setup.client)
+    csrf = setup.client.cookies.get("qf_csrf")
+    saved = setup.client.put("/api/me/keys/openai", json={"key": OPENAI_KEY}, headers={"x-csrf-token": csrf})
+    assert saved.status_code == 200
+    row = next(k for k in saved.json()["keys"] if k["provider"] == "openai")
+    assert row["saved"] and row["last4"] == "1234" and OPENAI_KEY not in saved.text
+    assert OPENAI_KEY not in setup.client.get("/api/me/keys").text
+    with session_factory() as db:
+        stored = db.query(UserApiKeyRecord).one()
+        assert OPENAI_KEY not in stored.ciphertext and stored.username == TEST_USER
+    assert setup.client.put("/api/me/keys/openai", json={"key": "short"}, headers={"x-csrf-token": csrf}).status_code == 400
+    assert setup.client.put("/api/me/keys/nope", json={"key": OPENAI_KEY}, headers={"x-csrf-token": csrf}).status_code == 404
+    gone = setup.client.delete("/api/me/keys/openai", headers={"x-csrf-token": csrf})
+    assert not next(k for k in gone.json()["keys"] if k["provider"] == "openai")["saved"]
+
+
+def test_keys_need_sign_in_and_belong_to_one_person(setup, auth_service):
+    assert setup.client.get("/api/me/keys").status_code == 401
+    auth_service.add_user("second.person", "another long password")
+    sign_in(setup.client)
+    csrf = setup.client.cookies.get("qf_csrf")
+    setup.client.put("/api/me/keys/openai", json={"key": OPENAI_KEY}, headers={"x-csrf-token": csrf})
+    assert setup.backend.vault.environment("second.person") == {}
+    assert setup.backend.vault.environment(TEST_USER) == {"OPENAI_API_KEY": OPENAI_KEY}
+
+
+def test_a_persons_own_key_runs_their_extraction_and_is_not_counted(setup):
+    paper = add_paper(setup.session_factory)
+    setup.backend.hosted = True
+    sign_in(setup.client)
+    csrf = {"x-csrf-token": setup.client.cookies.get("qf_csrf")}
+    setup.client.put("/api/me/keys/openai", json={"key": OPENAI_KEY}, headers=csrf)
+    job = setup.client.post(f"/api/papers/{paper}/extract", json={"confirm_paid": True}, headers=csrf).json()
+    setup.backend.jobs.wait()
+    assert setup.runner.envs[-1] == {"QUANTFORGE_OWNER": TEST_USER, "OPENAI_API_KEY": OPENAI_KEY}
+    assert OPENAI_KEY not in json.dumps(job) and OPENAI_KEY not in json.dumps(setup.client.get("/api/jobs").json())
+    assert "[key]" in setup.backend.jobs.get(job["id"]).output     # the echo was blanked
+
+
+def test_without_a_key_of_their_own_the_platform_key_is_used(setup):
+    sign_in(setup.client)
+    csrf = {"x-csrf-token": setup.client.cookies.get("qf_csrf")}
+    ok = setup.client.post(f"/api/papers/{add_paper(setup.session_factory)}/extract", json={"confirm_paid": True}, headers=csrf)
+    assert ok.status_code == 200
+    setup.backend.jobs.wait()
+    assert setup.runner.envs[-1] == {"QUANTFORGE_OWNER": TEST_USER}      # no key added: the platform's own is used
+
+
+# ── plans, limits and private data ──────────────────────────────────────────
+
+SECOND = ("second.person", "another long password")
+
+
+def second_client(setup, auth_service, monkeypatch=None):
+    """A second signed-in person on the same server."""
+    auth_service.add_user(*SECOND)
+    other = TestClient(setup.client.app)
+    other.post("/api/auth/login", json={"username": SECOND[0], "password": SECOND[1]},
+               headers={"origin": "http://testserver"})
+    other.headers["x-csrf-token"] = other.cookies.get("qf_csrf")
+    return other
+
+
+def test_plan_prices_and_the_yearly_discount(setup):
+    answer = setup.client.get("/api/plans")                 # public: a pricing page needs it before sign-up
+    assert answer.status_code == 200, answer.text
+    catalogue = answer.json()
+    by = {p["plan"]: p for p in catalogue["plans"]}
+    assert (by["free"]["monthly"], by["pro"]["monthly"], by["premium"]["monthly"]) == (0, 299, 599)
+    assert (by["pro"]["yearly"], by["premium"]["yearly"]) == (2691, 5391)           # 12 months less 25%
+    assert (by["pro"]["yearly_saves"], by["premium"]["yearly_saves"]) == (897, 1797)
+    assert by["free"]["extractions"] == {"limit": 2, "per": "lifetime"}
+    assert not by["free"]["agent_chat"] and by["pro"]["agent_chat"] and by["premium"]["live_prices"]
+
+
+def test_the_owner_is_not_limited_but_a_free_person_is(setup, auth_service):
+    sign_in(setup.client)
+    assert setup.client.get("/api/me/plan").json()["is_owner"] is True
+    other = second_client(setup, auth_service)
+    me = other.get("/api/me/plan").json()
+    assert me["plan"] == "free" and me["extractions"] == {"limit": 2, "per": "lifetime", "used": 0, "left": 2}
+    assert me["agent_chat"] is False and me["live_prices"] is False
+
+
+def test_a_free_person_gets_two_extractions_then_a_clear_refusal(setup, auth_service):
+    other = second_client(setup, auth_service)
+    for n in range(2):
+        paper = add_paper(setup.session_factory, owner=SECOND[0], title=f"Paper {n}")
+        assert other.post(f"/api/papers/{paper}/extract", json={"confirm_paid": True}).status_code == 200
+        setup.backend.jobs.wait()
+    third = add_paper(setup.session_factory, owner=SECOND[0], title="Paper 3")
+    refused = other.post(f"/api/papers/{third}/extract", json={"confirm_paid": True})
+    assert refused.status_code == 402
+    assert refused.json()["detail"] == {"code": "limit_reached", "feature": "extractions", "limit": 2, "used": 2,
+                                        "per": "lifetime", "needed_plan": "pro",
+                                        "message": "the free plan includes 2 extractions (lifetime); you have used them"}
+    assert len(setup.runner.runs) == 2
+    setup.backend.plans.activate(SECOND[0], "pro", "monthly")
+    assert other.post(f"/api/papers/{third}/extract", json={"confirm_paid": True}).status_code == 200
+
+
+def test_a_failed_extraction_does_not_use_up_the_allowance(setup, auth_service):
+    other = second_client(setup, auth_service)
+    setup.runner.outputs["extract"] = (1, "model error")
+    paper = add_paper(setup.session_factory, owner=SECOND[0])
+    assert other.post(f"/api/papers/{paper}/extract", json={"confirm_paid": True}).status_code == 200
+    setup.backend.jobs.wait()
+    assert other.get("/api/me/plan").json()["extractions"]["used"] == 0
+
+
+def test_a_persons_own_key_is_not_counted_against_the_allowance(setup, auth_service):
+    other = second_client(setup, auth_service)
+    other.put("/api/me/keys/openai", json={"key": OPENAI_KEY})
+    for n in range(3):
+        paper = add_paper(setup.session_factory, owner=SECOND[0], title=f"Paper {n}")
+        assert other.post(f"/api/papers/{paper}/extract", json={"confirm_paid": True}).status_code == 200
+        setup.backend.jobs.wait()
+    assert other.get("/api/me/plan").json()["extractions"]["used"] == 0
+
+
+def test_agent_chat_and_live_prices_need_pro(setup, auth_service):
+    other = second_client(setup, auth_service)
+    for path in ("/api/agent/note", "/api/agent/spend", "/api/agent/approvals"):
+        refused = other.get(path)
+        assert refused.status_code == 403 and refused.json()["detail"]["code"] == "upgrade_required"
+        assert refused.json()["detail"]["needed_plan"] == "pro"
+    assert other.post("/api/agent/chat", json={"message": "hi"}).status_code == 403
+    system = other.get("/api/system").json()
+    assert system["live_prices_included"] is False and system["live_prices"] == 0 and system["scheduler"] is None
+    setup.backend.plans.activate(SECOND[0], "pro", "yearly")
+    assert other.get("/api/agent/note").status_code == 200
+    assert other.get("/api/system").json()["live_prices_included"] is True
+
+
+def test_an_expired_plan_is_free_again(setup, auth_service):
+    from datetime import timedelta
+
+    other = second_client(setup, auth_service)
+    setup.backend.plans.activate(SECOND[0], "pro", "monthly")
+    assert other.get("/api/me/plan").json()["plan"] == "pro"
+    later = setup.backend.plans._clock() + timedelta(days=40)
+    setup.backend.plans._clock = lambda: later
+    assert other.get("/api/me/plan").json()["plan"] == "free"
+
+
+def test_nobody_sees_anyone_elses_papers_jobs_specs_or_accounts(setup, auth_service):
+    mine = add_paper(setup.session_factory, owner=TEST_USER, title="Owner paper")
+    spec = add_spec(setup.session_factory, mine)
+    (setup.root / "market_data").mkdir()
+    sign_in(setup.client)
+    other = second_client(setup, auth_service)
+    # papers and specs
+    assert [p["title"] for p in setup.client.get("/api/papers").json()] == ["Owner paper"]
+    assert other.get("/api/papers").json() == []
+    assert other.get(f"/api/papers/{mine}").status_code == 404
+    assert other.get(f"/api/specs/{spec}").status_code == 404
+    assert other.post(f"/api/specs/{spec}/approve", json={"formulas_checked": True}).status_code == 404
+    assert other.post(f"/api/papers/{mine}/process").status_code == 404
+    assert other.post(f"/api/papers/{mine}/extract", json={"confirm_paid": True}).status_code == 404
+    # jobs
+    setup.client.post(f"/api/papers/{mine}/process")
+    setup.backend.jobs.wait()
+    assert len(setup.client.get("/api/jobs").json()) == 1 and other.get("/api/jobs").json() == []
+    job_id = setup.client.get("/api/jobs").json()[0]["id"]
+    assert other.get(f"/api/jobs/{job_id}").status_code == 404
+    # accounts: the owner has one; the other person starts with none and cannot open it by name
+    assert [a["account"] for a in setup.client.get("/api/accounts").json()] == ["paper_test"]
+    assert other.get("/api/accounts").json() == []
+    assert other.get("/api/accounts/paper_test").status_code == 404
+    assert other.get("/api/overview").json()["accounts"] == []
+    # their own folder exists and is separate
+    assert (setup.root / "workspaces" / SECOND[0] / "paper_accounts").is_dir()
+    assert (setup.root / "workspaces" / SECOND[0] / "market_data").is_symlink()
+    # sign-in history is each person's own
+    assert all(row["username"] == SECOND[0] for row in other.get("/api/audit").json()["sign_in"])
+
+
+def test_jobs_run_in_the_persons_own_folder_with_their_name(setup, auth_service):
+    other = second_client(setup, auth_service)
+    other.post("/api/papers/arxiv", json={"arxiv_id": "2412.14361"})
+    setup.backend.jobs.wait()
+    job = setup.backend.jobs.all()[-1]
+    assert job.cwd == setup.root / "workspaces" / SECOND[0] and job.env["QUANTFORGE_OWNER"] == SECOND[0]
+
+
+def test_two_people_may_hold_the_same_paper_and_keep_separate_copies(setup, auth_service, session_factory):
+    from quantforge.database.models.paper import PaperRecord
+    from quantforge.database.repositories.paper import DuplicatePaperError, PaperRepository
+
+    with session_factory() as db:
+        a = PaperRepository(db, owner="alice")
+        a.create(PaperRecord(title="T", arxiv_id="2412.99999", state="discovered", authors=[], keywords=[], sources=[]))
+        b = PaperRepository(db, owner="bob")
+        assert b.get_by_arxiv_id("2412.99999") is None
+        b.create(PaperRecord(title="T", arxiv_id="2412.99999", state="discovered", authors=[], keywords=[], sources=[]))
+        with pytest.raises(DuplicatePaperError):
+            a.create(PaperRecord(title="T", arxiv_id="2412.99999", state="discovered", authors=[], keywords=[], sources=[]))
+        mine = a.get_by_arxiv_id("2412.99999")
+        assert mine.owner == "alice" and b.get_by_id(mine.id) is None
+
+
+def test_connecting_upstox_is_for_pro_and_saves_the_token_in_that_persons_folder(setup, auth_service):
+    from quantforge.prices.auth import AppCredentials, TokenStore
+    from quantforge.web import upstox_login
+
+    kept = {}
+    upstox_login.install(setup.client.app, setup.backend,
+                         credentials=lambda: AppCredentials("k", "s", "https://qf.example.com/prices/callback"),
+                         exchange=lambda code: "the-token")
+    other = second_client(setup, auth_service)
+    refused = other.post("/api/prices/login")
+    assert refused.status_code == 403 and refused.json()["detail"]["needed_plan"] == "pro"
+    setup.backend.plans.activate(SECOND[0], "pro", "monthly")
+    state = other.post("/api/prices/login").json()["url"].split("state=")[1].split("&")[0]
+    public = TestClient(setup.client.app)                  # the browser coming back from Upstox carries no cookie
+    assert public.get("/prices/callback", params={"code": "c", "state": state}).status_code == 200
+    from quantforge.prices.config import load_prices_config
+
+    token_file = load_prices_config(setup.backend.config_dir).path("token", setup.root / "workspaces" / SECOND[0])
+    assert TokenStore(token_file).load() == "the-token"
+    assert TokenStore(load_prices_config(setup.backend.config_dir).path("token", setup.root)).load() is None
+
+
+# ── the admin role ──────────────────────────────────────────────────────────
+
+def test_only_admins_reach_the_people_and_plan_screens(setup, auth_service):
+    other = second_client(setup, auth_service)
+    for call in (other.get("/api/admin/users"), other.put(f"/api/admin/users/{TEST_USER}/plan", json={"plan": "pro"}),
+                 other.post(f"/api/admin/users/{TEST_USER}/disable")):
+        assert call.status_code == 403 and call.json()["detail"]["code"] == "admin_required"
+    assert other.get("/api/auth/me").json()["is_admin"] is False
+
+
+def test_an_admin_sees_every_person_and_sets_their_plan_and_nothing_private(setup, auth_service):
+    auth_service.set_admin(TEST_USER, True)
+    sign_in(setup.client)
+    other = second_client(setup, auth_service)
+    assert setup.client.get("/api/auth/me").json()["is_admin"] is True
+    people = {u["username"]: u for u in setup.client.get("/api/admin/users").json()}
+    assert set(people) == {TEST_USER, SECOND[0]} and people[TEST_USER]["is_admin"] is True
+    assert people[SECOND[0]]["plan"]["plan"] == "free" and "papers" not in people[SECOND[0]]
+    done = setup.client.put(f"/api/admin/users/{SECOND[0]}/plan", json={"plan": "pro", "period": "yearly"})
+    assert done.status_code == 200 and done.json()["plan"] == "pro" and done.json()["period"] == "yearly"
+    assert other.get("/api/me/plan").json()["agent_chat"] is True
+    assert setup.client.put(f"/api/admin/users/{SECOND[0]}/plan", json={"plan": "free"}).status_code == 400
+    assert setup.client.put("/api/admin/users/nobody.here/plan", json={"plan": "pro"}).status_code == 404
+    assert setup.client.delete(f"/api/admin/users/{SECOND[0]}/plan").json()["plan"] == "free"
+    # their own library stays their own; the admin looks through the read-only admin routes instead
+    theirs = add_paper(setup.session_factory, owner=SECOND[0], title="Theirs")
+    assert setup.client.get("/api/papers").json() == []
+    assert setup.client.post(f"/api/papers/{theirs}/extract", json={"confirm_paid": True}).status_code == 404
+    seen = setup.client.get(f"/api/admin/users/{SECOND[0]}/papers").json()
+    assert seen["username"] == SECOND[0] and seen["plan"]["plan"] == "free"
+    assert [p["title"] for p in seen["papers"]] == ["Theirs"]
+    detail = setup.client.get(f"/api/admin/papers/{theirs}").json()
+    assert detail["title"] == "Theirs" and detail["owner"] == SECOND[0]
+    assert setup.client.get("/api/admin/papers/00000000-0000-0000-0000-000000000000").status_code == 404
+    assert setup.client.get("/api/admin/users/nobody.here/papers").status_code == 404
+    # an ordinary person cannot use them
+    assert other.get(f"/api/admin/users/{TEST_USER}/papers").status_code == 403
+    assert other.get(f"/api/admin/papers/{theirs}").status_code == 403
+    assert other.get("/api/admin/specs/00000000-0000-0000-0000-000000000000").status_code == 403
+
+
+def test_an_admin_can_disable_others_but_not_themselves(setup, auth_service):
+    auth_service.set_admin(TEST_USER, True)
+    sign_in(setup.client)
+    other = second_client(setup, auth_service)
+    assert setup.client.post(f"/api/admin/users/{TEST_USER}/disable").status_code == 400
+    assert setup.client.post(f"/api/admin/users/{SECOND[0]}/disable").status_code == 200
+    assert other.get("/api/auth/me").status_code == 401                       # their sessions ended
+    assert setup.client.post(f"/api/admin/users/{SECOND[0]}/enable").json()["disabled"] is False
+
+
+def test_an_admin_who_is_not_the_owner_is_not_limited_by_a_plan(setup, auth_service):
+    auth_service.add_user(SECOND[0], SECOND[1], admin=True)
+    other = TestClient(setup.client.app)
+    other.post("/api/auth/login", json={"username": SECOND[0], "password": SECOND[1]}, headers={"origin": "http://testserver"})
+    other.headers["x-csrf-token"] = other.cookies.get("qf_csrf")
+    me = other.get("/api/me/plan").json()
+    assert me["is_admin"] is True and me["label"] == "Admin" and me["extractions"]["limit"] is None
+    assert other.get("/api/agent/note").status_code == 200
+    for n in range(3):
+        paper = add_paper(setup.session_factory, owner=SECOND[0], title=f"P{n}")
+        assert other.post(f"/api/papers/{paper}/extract", json={"confirm_paid": True}).status_code == 200
+        setup.backend.jobs.wait()

@@ -16,26 +16,29 @@ import threading
 import time
 from collections.abc import Callable
 
+from fastapi import Request
+
 TTL_SECONDS = 600
 
 
 class PendingLogins:
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
-        self._states: dict[str, float] = {}
+        self._states: dict[str, tuple[float, str]] = {}
         self._lock = threading.Lock()
 
-    def add(self, state: str) -> None:
+    def add(self, state: str, username: str = "") -> None:
         with self._lock:
             now = self._clock()
-            self._states = {s: t for s, t in self._states.items() if t > now}
-            self._states[state] = now + TTL_SECONDS
+            self._states = {s: v for s, v in self._states.items() if v[0] > now}
+            self._states[state] = (now + TTL_SECONDS, username)
 
-    def take(self, state: str) -> bool:
-        """True once for a state this server made and has not yet used or let expire."""
+    def take(self, state: str) -> str | None:
+        """The name of the person who started this login, once, for a state this server made and has not
+        yet used or let expire; otherwise None. (A login started with no name gives "".)"""
         with self._lock:
-            expires = self._states.pop(state, None)
-        return expires is not None and expires > self._clock()
+            found = self._states.pop(state, None)
+        return found[1] if found is not None and found[0] > self._clock() else None
 
 
 # ── the two routes ───────────────────────────────────────────────────────────
@@ -51,6 +54,7 @@ def install(app, b, *, credentials=None, exchange=None, store=None, pending: Pen
     from fastapi.responses import HTMLResponse
     from starlette.concurrency import run_in_threadpool
 
+    from quantforge.plans.service import PlanError
     from quantforge.prices import auth
     from quantforge.prices.config import load_prices_config
 
@@ -68,17 +72,26 @@ def install(app, b, *, credentials=None, exchange=None, store=None, pending: Pen
             raise HTTPException(503, str(error)) from error
         return found
 
-    def token_store():
-        return store() if store is not None else auth.TokenStore(config.path("token", b.root))
+    def token_store(username: str = ""):
+        if store is not None:
+            return store()
+        folder = b.workspaces.path(username) if (getattr(b, "workspaces", None) is not None and username) else b.root
+        return auth.TokenStore(config.path("token", folder))
 
     @app.post("/api/prices/login")
-    def start() -> dict:
+    def start(request: Request) -> dict:
+        user = getattr(getattr(request.state, "user", None), "username", "")
+        if user and getattr(b, "plans", None) is not None:
+            try:
+                b.plans.require(user, "live_prices")
+            except PlanError as error:
+                raise HTTPException(error.status, error.detail) from None
         found = creds()
         if not found.redirect_uri.endswith("/prices/callback"):
             raise HTTPException(503, "set UPSTOX_REDIRECT_URI to https://<this host>/prices/callback, and register "
                                      "the same address in your Upstox app, to log in from the web page")
         state = auth.new_state()
-        pending.add(state)
+        pending.add(state, user)
         return {"url": auth.login_url(config.upstox, found, state)}
 
     @app.get("/prices/callback", include_in_schema=False)
@@ -87,7 +100,8 @@ def install(app, b, *, credentials=None, exchange=None, store=None, pending: Pen
         def page(title: str, text: str, status: int = 200) -> HTMLResponse:
             return HTMLResponse(_PAGE.format(title=title, text=text), status_code=status)
 
-        if not state or not pending.take(state):
+        who = pending.take(state) if state else None
+        if who is None:
             return page("Login link expired", "This Upstox login was not started here, or it is more than ten minutes old. "
                                               "Press Connect Upstox again.", 400)
         if error or not code:
@@ -95,7 +109,7 @@ def install(app, b, *, credentials=None, exchange=None, store=None, pending: Pen
         try:
             exchanged = exchange or (lambda c: auth.exchange_code(config.upstox, creds(), c))
             token = await run_in_threadpool(exchanged, code)
-            token_store().save(token)
+            token_store(who).save(token)
         except (auth.AuthError, HTTPException) as failure:
             text = failure.detail if isinstance(failure, HTTPException) else str(failure)
             return page("Could not finish the login", text, 502)

@@ -27,6 +27,8 @@ services:
         sync: false
       - key: UPSTOX_REDIRECT_URI
         sync: false          # https://<your host>/prices/callback
+      - key: QUANTFORGE_VAULT_KEY
+        generateValue: true      # encrypts people's saved API keys; keep it, or they must add their keys again
       - key: QUANTFORGE_ADMIN_USER
         sync: false
       - key: QUANTFORGE_ADMIN_PASSWORD

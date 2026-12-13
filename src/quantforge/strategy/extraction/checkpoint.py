@@ -46,7 +46,7 @@ DEFAULT_CHECKPOINT_ROOT = Path("scratch") / "checkpoints"
 # llm/prompts/strategy/*.txt change, so stale checkpoints are invalidated.
 # (Reading a version from disk is deliberately avoided — the prompt files
 # are edited together, so a single bump point is cleaner than hashing them.)
-STRATEGY_PROMPT_VERSION = "extraction-v15"
+STRATEGY_PROMPT_VERSION = "extraction-v16"
 
 # Bump this when the checkpoint schema itself changes so old files are ignored.
 CHECKPOINT_SCHEMA_VERSION = 1

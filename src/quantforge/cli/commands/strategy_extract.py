@@ -304,6 +304,8 @@ def extract_batch_cmd(
             .where(PaperRecord.state == target_state.value)
             .order_by(PaperRecord.created_at.asc())
         )
+        if paper_repo.owner:                 # a web user's run reaches only their own library
+            stmt = stmt.where(PaperRecord.owner == paper_repo.owner)
         if limit > 0:
             stmt = stmt.limit(limit)
         papers = list(session.scalars(stmt))

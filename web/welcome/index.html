@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuantForge · from research paper to tested strategy</title>
+<meta name="description" content="QuantForge reads trading research papers, extracts only the rules they state, backtests them against the benchmark and paper-trades the ones that pass.">
+<link rel="stylesheet" href="/signin/fonts.css">
+<link rel="stylesheet" href="/welcome/welcome.css">
+</head>
+<body>
+
+<header class="top" id="top">
+  <a class="logo" href="/welcome/" aria-label="QuantForge">
+    <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#6D4AFF"/><stop offset="1" stop-color="#D9477E"/></linearGradient></defs>
+      <path d="M4 22 L11 14 L17 19 L28 7" stroke="url(#lg)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M21 7 H28 V14" stroke="url(#lg)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    QUANTFORGE
+  </a>
+  <nav class="links" aria-label="Sections">
+    <a href="#how">How it works</a>
+    <a href="#evidence">Evidence</a>
+    <a href="#features">Features</a>
+    <a href="#pricing">Pricing</a>
+    <a href="#faq">Questions</a>
+    <span class="glow" aria-hidden="true"></span>
+  </nav>
+  <div class="top-actions">
+    <a class="ghost" href="/signin/">Sign in</a>
+    <a class="go small" href="/signin/#signup"><span>Get started</span></a>
+  </div>
+</header>
+
+<main>
+  <!-- hero -->
+  <section class="hero">
+    <div class="hero-copy">
+      <span class="pill reveal"><i></i>Research → rules → backtest → paper trade</span>
+      <h1 class="reveal">Turn trading research into strategies you can <span class="grad">actually test</span>.</h1>
+      <p class="lede reveal">
+        QuantForge reads finance papers, pulls out only the rules each paper states, backtests them
+        against the benchmark and paper-trades the ones that pass. Simulated money, and nothing
+        trades without your approval.
+      </p>
+      <div class="cta reveal">
+        <a class="go" href="/signin/#signup"><span>Create your account</span></a>
+        <a class="ghost big" href="#how">See how it works ↓</a>
+      </div>
+      <p class="fine reveal">Simulated money only. QuantForge is a research tool, not investment advice.</p>
+    </div>
+
+    <!-- the idea in one picture: a paper's sentence becomes a rule, the rule becomes a curve -->
+    <div class="scene" id="scene" aria-hidden="true">
+      <div class="orbit"><i></i></div>
+      <article class="paper-card">
+        <header><span class="doc">PDF</span><b>Time-series momentum</b><small>§3.2 · page 7</small></header>
+        <p class="line">We go long an asset when its</p>
+        <p class="line hl">past 12-month return is positive</p>
+        <p class="line">and short it otherwise, holding</p>
+        <p class="line hl d2">each position for one month,</p>
+        <p class="line">scaled to 40% annual volatility.</p>
+      </article>
+      <svg class="arrow a1" viewBox="0 0 40 24" aria-hidden="true"><path d="M3 15 C13 6 25 5 36 11"/><path class="tipline" d="M28 5 L36 11 L28 17"/></svg>
+      <svg class="arrow a2" viewBox="0 0 30 72" aria-hidden="true"><path d="M15 3 C3 24 27 42 15 64"/><path class="tipline" d="M8 56 L15 66 L22 56"/></svg>
+      <article class="rule-card">
+        <header><span class="ok">✓</span>Entry rule</header>
+        <code><span class="k">signal</span> = return(<span class="n">12</span> months) &gt; <span class="n">0</span></code>
+        <code><span class="k">hold</span> = <span class="n">1</span> month</code>
+        <code><span class="k">scale</span> = <span class="n">40%</span> volatility</code>
+        <footer>Source: §3.2, page 7</footer>
+      </article>
+      <article class="curve-card">
+        <header><span>Backtest</span><b class="g" data-count="148210" data-format="inr">₹0</b></header>
+        <svg viewBox="0 0 220 80" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="ink" x1="0" x2="1"><stop offset="0" stop-color="#6D4AFF"/><stop offset="1" stop-color="#D9477E"/></linearGradient>
+            <linearGradient id="wash" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6D4AFF" stop-opacity="0.18"/><stop offset="1" stop-color="#6D4AFF" stop-opacity="0"/></linearGradient>
+          </defs>
+          <path class="bench" d="M0 66 C40 62 80 58 120 52 S180 44 220 40"/>
+          <path class="area" d="M0 70 C20 66 34 58 54 60 S86 46 104 48 S136 28 156 32 S196 14 218 8 L218 80 L0 80 Z"/>
+          <path class="curve" d="M0 70 C20 66 34 58 54 60 S86 46 104 48 S136 28 156 32 S196 14 218 8"/>
+        </svg>
+        <footer><span class="m on"></span><span class="m on"></span><span class="m on"></span><span class="m"></span><small>3 of 4 marks</small></footer>
+      </article>
+      <span class="sample">Illustration · sample figures</span>
+    </div>
+  </section>
+
+  <!-- what it handles -->
+  <section class="strip" aria-label="What QuantForge works with">
+    <div class="track">
+      <span>arXiv papers</span><span>PDF upload</span><span>NSE shares</span><span>Nifty 50 &amp; Nifty 200</span>
+      <span>Brokerage costs</span><span>Point-in-time data</span><span>Weekly review day</span><span>Audit log</span>
+      <span aria-hidden="true">arXiv papers</span><span aria-hidden="true">PDF upload</span><span aria-hidden="true">NSE shares</span><span aria-hidden="true">Nifty 50 &amp; Nifty 200</span>
+      <span aria-hidden="true">Brokerage costs</span><span aria-hidden="true">Point-in-time data</span><span aria-hidden="true">Weekly review day</span><span aria-hidden="true">Audit log</span>
+    </div>
+  </section>
+
+  <!-- how it works -->
+  <section class="section" id="how">
+    <div class="head reveal">
+      <span class="eyebrow">How it works</span>
+      <h2>From a paper to a paper trade, in five steps</h2>
+      <p>Each step can stop a strategy. Most papers never reach the end, and that's the point.</p>
+    </div>
+    <ol class="steps" id="steps">
+      <li style="--i:0"><span class="num">1</span><h3>Find</h3><p>Upload a PDF or bring a paper in from arXiv. It joins your research library.</p></li>
+      <li style="--i:1"><span class="num">2</span><h3>Read</h3><p>The paper is split into sections, and a quick screen checks it states trading rules at all.</p></li>
+      <li style="--i:2"><span class="num">3</span><h3>Extract</h3><p>Entry, exit, sizing and universe rules, each with the section and page it came from.</p></li>
+      <li style="--i:3"><span class="num">4</span><h3>Backtest</h3><p>Run on real prices with costs, against the benchmark, and graded on four marks.</p></li>
+      <li style="--i:4"><span class="num">5</span><h3>Paper trade</h3><p>Strategies that pass trade simulated money. Orders wait for your approval on review day.</p></li>
+    </ol>
+  </section>
+
+  <!-- evidence -->
+  <section class="section evidence" id="evidence">
+    <div class="head reveal">
+      <span class="eyebrow">Evidence first</span>
+      <h2>Only what the paper says. Gaps are flagged, not filled.</h2>
+      <p>Most tools quietly fill a missing parameter with a common default. QuantForge doesn't. If a paper
+        never defines a value, the strategy says so, and it can't be backtested until you decide.</p>
+    </div>
+    <div class="ev-grid reveal">
+      <div class="ev-tabs" role="tablist" aria-label="Examples">
+        <button role="tab" aria-selected="true" data-ev="found">Rule found</button>
+        <button role="tab" aria-selected="false" data-ev="gap">Gap flagged</button>
+        <button role="tab" aria-selected="false" data-ev="date">Made-up date caught</button>
+        <span class="ev-ind" aria-hidden="true"></span>
+      </div>
+      <div class="ev-panel" id="ev-panel" aria-live="polite">
+        <div class="ev-quote"><small>The paper says</small><p id="ev-quote"></p></div>
+        <div class="ev-arrow" aria-hidden="true">→</div>
+        <div class="ev-out"><small id="ev-label"></small><p id="ev-out"></p><span class="ev-tag" id="ev-tag"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- features -->
+  <section class="section" id="features">
+    <div class="head reveal">
+      <span class="eyebrow">Features</span>
+      <h2>Everything between reading and trading</h2>
+    </div>
+    <div class="features">
+      <article class="feat reveal"><span class="ico">📚</span><h3>Research library</h3><p>Every paper with its scores, sections and where it is in the pipeline.</p></article>
+      <article class="feat reveal"><span class="ico">🧩</span><h3>Strategy extraction</h3><p>Rules split into entry, exit, sizing, universe and portfolio, each traced to a page.</p></article>
+      <article class="feat reveal"><span class="ico">🛡️</span><h3>Automatic checks</h3><p>Checks that need no AI catch empty rule sets, undefined variables and invented date splits.</p></article>
+      <article class="feat reveal"><span class="ico">📊</span><h3>Honest backtests</h3><p>Real prices, brokerage costs and a fixed protocol, with the final capital always shown.</p></article>
+      <article class="feat reveal"><span class="ico">🗓️</span><h3>Paper accounts</h3><p>Simulated money, a weekly review day, and orders that fill only after you approve them.</p></article>
+      <article class="feat reveal"><span class="ico">🤖</span><h3>A careful agent</h3><p>A daily note and a chat that explains. It can't place orders or approve its own requests.</p></article>
+    </div>
+  </section>
+
+  <!-- the four marks -->
+  <section class="section marks-sec">
+    <div class="marks-copy reveal">
+      <span class="eyebrow">The bar to clear</span>
+      <h2>Four marks before a strategy trades</h2>
+      <p>A strategy has to beat its benchmark on three measures and keep its worst fall in check. Miss
+        one, and it stays a research note.</p>
+    </div>
+    <div class="marks-card reveal" id="marks">
+      <div class="mk"><span>Annual return</span><b>beats the benchmark</b><i style="--w:78%"></i></div>
+      <div class="mk"><span>Sharpe ratio</span><b>beats the benchmark</b><i style="--w:64%"></i></div>
+      <div class="mk"><span>Return per drawdown</span><b>beats the benchmark</b><i style="--w:71%"></i></div>
+      <div class="mk"><span>Worst fall</span><b>within 35%</b><i style="--w:52%"></i></div>
+    </div>
+  </section>
+
+  <!-- pricing: filled from /api/plans; hidden when the server cannot say -->
+  <section class="section" id="pricing" hidden>
+    <div class="head">
+      <span class="eyebrow">Pricing</span>
+      <h2>Start free. Upgrade when you need more.</h2>
+      <p id="price-note"></p>
+      <div class="seg" role="group" aria-label="Billing period">
+        <button type="button" data-period="monthly" aria-pressed="true">Monthly</button>
+        <button type="button" data-period="yearly" aria-pressed="false">Yearly</button>
+      </div>
+    </div>
+    <div class="prices" id="prices"></div>
+    <p class="fine">There is no checkout yet: payment is coming soon, and nothing is charged today.</p>
+  </section>
+
+  <!-- questions -->
+  <section class="section faq" id="faq">
+    <div class="head reveal">
+      <span class="eyebrow">Questions</span>
+      <h2>Good to know</h2>
+    </div>
+    <div class="qs">
+      <details class="reveal"><summary>Is any real money involved?</summary>
+        <p>No. Paper accounts use simulated money. QuantForge never connects to a broker to place an order.</p></details>
+      <details class="reveal"><summary>Can QuantForge trade on its own?</summary>
+        <p>No. Accounts propose orders on review day, and nothing fills until you approve it. The agent can't place orders at all.</p></details>
+      <details class="reveal"><summary>Which markets does it cover?</summary>
+        <p>NSE shares and indices today, with Nifty 50 and Nifty 200 as benchmarks and Indian brokerage costs in the backtests.</p></details>
+      <details class="reveal"><summary>Where do the papers come from?</summary>
+        <p>You bring them: upload a PDF or import from arXiv. Only the rules a paper states are extracted.</p></details>
+      <details class="reveal"><summary>Is this investment advice?</summary>
+        <p>No. It's a research tool for testing published ideas. Past results, real or simulated, don't promise future ones.</p></details>
+    </div>
+  </section>
+
+  <!-- last call -->
+  <section class="final reveal">
+    <h2>Start with a paper.</h2>
+    <p>Bring one idea you've read about and see whether it holds up.</p>
+    <div class="cta center">
+      <a class="go light" href="/signin/#signup"><span>Create your account</span></a>
+      <a class="ghost big on-dark" href="/signin/">I already have one</a>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <span><i></i>SIMULATED MONEY · not investment advice</span>
+  <span>QuantForge</span>
+</footer>
+<script src="/welcome/welcome.js"></script>
+</body>
+</html>

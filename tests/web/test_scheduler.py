@@ -237,7 +237,7 @@ def test_an_expired_state_is_refused():
     pending = upstox_login.PendingLogins(clock=lambda: clock["t"])
     pending.add("s")
     clock["t"] = upstox_login.TTL_SECONDS + 1
-    assert pending.take("s") is False
+    assert pending.take("s") is None
 
 
 def test_a_refused_code_shows_a_plain_message_and_leaks_nothing(tmp_path):
@@ -253,3 +253,69 @@ def test_a_refused_code_shows_a_plain_message_and_leaks_nothing(tmp_path):
 def test_the_button_is_refused_while_the_redirect_is_the_local_one(tmp_path):
     client, _, _ = login_app(tmp_path, redirect="http://127.0.0.1:8000/callback")
     assert client.post("/api/prices/login").status_code == 503
+
+
+# ── a shared host: one update per person, the note and the feed only for plans that include them ──────────
+
+def shared_rig(tmp_path, allowed_note=(), feed_folder=None):
+    seen: list[tuple[list[str], Path]] = []
+
+    def runner(args, cwd, timeout):
+        seen.append((args, cwd))
+        return 0, "out"
+
+    folders = [tmp_path / "owner", tmp_path / "ws" / "bob", tmp_path / "ws" / "eve"]
+    jobs = JobQueue(tmp_path, runner=runner)
+    started: list[Path] = []
+    sched = Scheduler(root=tmp_path, jobs=jobs, plan=Plan.load(ROOT / "config"), now=Clock(TUESDAY),
+                      is_trading_day=lambda d: d.weekday() < 5, close_at=time(15, 30), has_token=lambda: False,
+                      state_path=tmp_path / "scheduler.json", workspaces=lambda: folders,
+                      note_workspaces=lambda: list(allowed_note), feed_root=lambda: feed_folder)
+    return sched, jobs, seen, folders, started
+
+
+def test_each_persons_accounts_are_updated_in_their_own_folder(tmp_path):
+    sched, jobs, seen, folders, _ = shared_rig(tmp_path)
+    sched._now = Clock(TUESDAY.replace(hour=8))
+    assert sched.tick() == ["update"]
+    jobs.wait()
+    assert sorted(str(c) for a, c in seen if a == ["backtest", "paper", "update"]) == sorted(str(f) for f in folders)
+    assert sched.status()["update_done"] is True
+
+
+def test_one_failed_update_keeps_the_day_open_for_a_retry(tmp_path):
+    sched, jobs, seen, folders, _ = shared_rig(tmp_path)
+    sched._jobs = JobQueue(tmp_path, runner=lambda a, c, t: (1 if c == folders[1] else 0, "x"))
+    sched._now = Clock(TUESDAY.replace(hour=8))
+    sched.tick()
+    sched._jobs.wait()
+    assert sched.status()["update_done"] is False
+
+
+def test_the_note_is_written_only_for_people_whose_plan_includes_the_agent(tmp_path):
+    sched, jobs, seen, folders, _ = shared_rig(tmp_path, allowed_note=[tmp_path / "ws" / "bob"])
+    sched._now = Clock(TUESDAY.replace(hour=8))
+    sched.tick()
+    settle_all(jobs)
+    notes = [c for a, c in seen if a[:2] == ["agent", "note"]]
+    assert notes == [tmp_path / "ws" / "bob"]
+
+
+def settle_all(jobs):
+    import time as clock
+
+    jobs.wait()
+    clock.sleep(0.1)
+    jobs.wait()
+
+
+def test_the_feed_starts_from_a_logged_in_persons_folder_and_waits_when_nobody_has(tmp_path, monkeypatch):
+    began: list[Path] = []
+    monkeypatch.setattr("quantforge.web.scheduler.start_feed", lambda folder: began.append(folder) or Proc())
+    sched, *_ = shared_rig(tmp_path, feed_folder=None)
+    sched._now = Clock(TUESDAY.replace(hour=9, minute=30))
+    sched.tick()
+    assert began == [] and sched.status()["feed_waiting_for_login"] is True
+    sched, *_ = shared_rig(tmp_path, feed_folder=tmp_path / "ws" / "bob")
+    sched._now = Clock(TUESDAY.replace(hour=9, minute=30))
+    assert "feed" in sched.tick() and began == [tmp_path / "ws" / "bob"]

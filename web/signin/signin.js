@@ -141,7 +141,7 @@ async function send(form, url, checks) {
   const username = form.username.value.trim(), password = form.password.value;
   try {
     const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'},
-      credentials: 'same-origin', body: JSON.stringify({username, password})});
+      credentials: 'same-origin', body: JSON.stringify({username, password, ...(form.email && form.email.value.trim() ? {email: form.email.value.trim()} : {})})});
     if (r.ok) {
       btn.classList.replace('busy', 'ok'); $('.sr', btn).textContent = 'Done';
       setTimeout(() => location.replace(nextPage()), reduce ? 0 : 500);
@@ -160,7 +160,7 @@ $('#signin').addEventListener('submit', e => {
   e.preventDefault();
   send(e.target, '/api/auth/login', f => {
     let ok = true;
-    if (!f.username.value.trim()) { bad(f.username, 'Enter your username.'); ok = false; }
+    if (!f.username.value.trim()) { bad(f.username, 'Enter your username or email.'); ok = false; }
     if (!f.password.value) { bad(f.password, 'Enter your password.'); ok = false; }
     return ok;
   });
@@ -174,6 +174,7 @@ $('#signup').addEventListener('submit', e => {
     if (!/^[a-z0-9._-]{3,64}$/.test(name)) { bad(f.username, '3 to 64 characters: letters, digits, . _ or -'); ok = false; }
     if (f.password.value.length < minPassword) { bad(f.password, `Use at least ${minPassword} characters.`); ok = false; }
     else if (f.password.value.trim().toLowerCase() === name) { bad(f.password, 'The password must not be the username.'); ok = false; }
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s.]{2,}$/.test(f.email.value.trim())) { bad(f.email, 'Enter your email address.'); ok = false; }
     if (f.again.value !== f.password.value) { bad(f.again, 'The two passwords are not the same.'); ok = false; }
     return ok;
   });

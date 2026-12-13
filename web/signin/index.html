@@ -75,8 +75,8 @@
           <form class="view" id="signin" novalidate>
             <h1>Sign in <span class="wave" aria-hidden="true">👋</span></h1>
             <p class="lede">Welcome back. Your papers, strategies and paper accounts are waiting.</p>
-            <label class="field"><span>Username</span>
-              <span class="box"><input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="your.name" autofocus></span>
+            <label class="field"><span>Username or email</span>
+              <span class="box"><input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="your.name or you@example.com" autofocus></span>
               <span class="hint" aria-live="polite"></span></label>
             <label class="field"><span>Password</span>
               <span class="box has-eye"><input name="password" type="password" autocomplete="current-password" placeholder="••••••••••••">
@@ -94,6 +94,9 @@
             <p class="lede">Turn research into strategies, with every rule traced to its page.</p>
             <label class="field"><span>Username</span>
               <span class="box"><input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="your.name"></span>
+              <span class="hint" aria-live="polite"></span></label>
+            <label class="field"><span>Email</span>
+              <span class="box"><input name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="you@example.com" required></span>
               <span class="hint" aria-live="polite"></span></label>
             <label class="field"><span>Password</span>
               <span class="box has-eye"><input name="password" type="password" autocomplete="new-password" placeholder="At least 12 characters">
