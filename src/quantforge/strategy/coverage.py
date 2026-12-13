@@ -50,7 +50,7 @@ FOUND, PARTIAL, NOT_FOUND = "found", "partial", "not_found"
 _FROM_COVERAGE = {"present": FOUND, "partial": PARTIAL, "absent": NOT_FOUND}
 
 
-def _state(spec: StrategySpecification, name: str) -> str:
+def state_of(spec: StrategySpecification, name: str) -> str:
     pillar = getattr(spec.pillars, name)
     value = getattr(getattr(spec.component_coverage, name), "value", None)
     if value in _FROM_COVERAGE:
@@ -58,13 +58,18 @@ def _state(spec: StrategySpecification, name: str) -> str:
     return FOUND if pillar.present is True else PARTIAL if pillar.present == "partial" else NOT_FOUND
 
 
-def coverage_report(spec: StrategySpecification) -> dict:
-    """One row per pillar, plus a summary the screen can show first."""
+def coverage_report(spec: StrategySpecification, choices: dict | None = None, options: dict | None = None) -> dict:
+    """One row per pillar, plus a summary the screen can show first.
+
+    `choices` (what the person decided per part) and `options` (variants that already add a rule for a part) come from
+    strategy/gaps.py; without them every gap is simply open.
+    """
+    choices, options = choices or {}, options or {}
     missing = {m.pillar: m for m in spec.missing_components}
     rows = []
     for name in PILLAR_NAMES:
         pillar = getattr(spec.pillars, name)
-        state = _state(spec, name)
+        state = state_of(spec, name)
         gap = missing.get(name)
         provenance = {"explicit": 0, "inferred": 0, "quantforge_added": 0}
         for rule in pillar.rules:
@@ -85,10 +90,14 @@ def coverage_report(spec: StrategySpecification) -> dict:
             "for_a_backtest": None if state == FOUND else IF_MISSING[name],
             "blocks_backtest": bool(gap and gap.recommended_action.value == "blocks_implementation"),
             "needs_your_decision": bool(gap and gap.recommended_action.value == "requires_human_decision"),
+            "choice": choices.get(name),
+            "variants": options.get(name, []),
+            "can_fill": state != FOUND,
         })
     count = lambda s: sum(1 for r in rows if r["state"] == s)  # noqa: E731
-    blockers = [r["pillar"] for r in rows if r["blocks_backtest"]]
-    decisions = [r["pillar"] for r in rows if r["needs_your_decision"]]
+    blockers = [r["pillar"] for r in rows if r["blocks_backtest"] and r["choice"] is None]
+    decisions = [r["pillar"] for r in rows if r["needs_your_decision"] and r["choice"] is None]
+    open_gaps = [r["pillar"] for r in rows if r["can_fill"] and r["choice"] is None]
     found, partial, absent = count(FOUND), count(PARTIAL), count(NOT_FOUND)
     headline = f"The paper gives {found} of 9 parts in full"
     if partial:
@@ -100,5 +109,7 @@ def coverage_report(spec: StrategySpecification) -> dict:
         "found": found, "partial": partial, "not_found": absent,
         "blocks_backtest": blockers,
         "needs_your_decision": decisions,
+        "open": open_gaps,
+        "decided": [r["pillar"] for r in rows if r["choice"] is not None],
         "parts": rows,
     }

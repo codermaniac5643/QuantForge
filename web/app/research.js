@@ -159,7 +159,7 @@ PAGES.paper = (view, id) => screen(view, () => api.get(`/api/papers/${q(id)}`), 
       note('Importing, downloading and reading are free. Extraction makes paid model calls and asks first.')),
     panel({title: 'Specs', sub: 'Each extraction makes a version. Open one to review it against the PDF.'},
       table({rows: p.specs, empty: empty('No spec yet', 'Read the PDF, then extract the strategy.'), cols: [
-        {head: 'Version', cell: s => link(`v${s.version}, ${s.variant}`, href(`specs/${s.id}`))},
+        {head: 'Version', cell: s => link(`v${s.version}, ${variantName(s.variant)}`, href(`specs/${s.id}`))},
         {head: 'Status', cell: s => tag(s.status)},
         {head: 'Completeness', cell: s => h('span', {class: 'note'}, (s.completeness || '—').replace(/_/g, ' '))},
         {head: 'Reviewed by', cell: s => h('span', {class: 'note'}, s.reviewed_by || '—')},
@@ -185,15 +185,15 @@ PAGES.spec = (view, id) => screen(view, () => api.get(`/api/specs/${q(id)}`), (s
     if (typeof notes === 'string' && await act(`/api/specs/${q(id)}/reject`, {notes}, 'Spec rejected.', button)) reload();
   };
   return [
-    pageHead({title: `Spec v${s.version}, ${s.variant}`, tags: tag(s.status), sub: link('Open the paper', href(`papers/${s.paper_id}`)),
+    pageHead({title: `Spec v${s.version}, ${variantName(s.variant)}`, tags: tag(s.status), sub: link('Open the paper', href(`papers/${s.paper_id}`)),
       actions: decidable && [btn('Reject', {kind: 'danger', onClick: reject}), btn('Approve', {kind: 'go', onClick: approve})]}),
     decidable && banner('', 'Compare every formula and parameter with the PDF pages the sheet cites before approving.'),
-    specSections(s, href(`papers/${s.paper_id}`)),
+    specSections(s, href(`papers/${s.paper_id}`), {specId: id, done: reload}),
   ];
 });
 
 /** Everything below a spec's heading: what was found, the checklist and the review sheet. */
-function specSections(s, paperHref) {
+function specSections(s, paperHref, mine) {
   const passed = s.checklist.filter(c => c.passed).length;
   const share = s.checklist.length ? passed / s.checklist.length : 0;
   return [
@@ -204,7 +204,7 @@ function specSections(s, paperHref) {
       {label: 'Extracted by', value: s.extracted_by || '—'},
       {label: 'Reviewed by', value: s.reviewed_by || '—'},
     ]),
-    s.coverage && coveragePanel(s.coverage, paperHref),
+    s.coverage && coveragePanel(s.coverage, paperHref, mine),
     panel({title: 'Checklist', sub: `${passed} of ${s.checklist.length} checks pass`,
       end: h('div', {style: {width: '10rem'}}, h('div', {class: `meter${share < 1 ? ' bad' : ''}`, style: {'--w': `${share * 100}%`}}))},
       table({rows: s.checklist, cols: [
@@ -221,7 +221,7 @@ function specSections(s, paperHref) {
 const PART_STATE = {found: ['✓ Found', 'green'], partial: ['◐ Partial', 'orange'], not_found: ['✕ Not found', 'red']};
 
 /** The server's account of the nine strategy parts, shown as it is: nothing here fills a gap. */
-function coveragePanel(c, paperHref) {
+function coveragePanel(c, paperHref, mine) {
   const label = key => (c.parts.find(x => x.pillar === key) || {}).label || key.replace(/_/g, ' ');
   const call = (kind, title, keys) => keys.length > 0 && banner(kind, title, keys.map(label).join(', '));
   const part = x => {
@@ -230,7 +230,7 @@ function coveragePanel(c, paperHref) {
     return h('li', {class: `part ${x.state}`},
       h('div', {class: 'row between'},
         h('div', {class: 'row'}, h('h3', {}, x.label), tag(word, color),
-          x.blocks_backtest && tag('Stops a backtest', 'red'), x.needs_your_decision && tag('Your choice needed', 'orange')),
+          x.blocks_backtest && !x.choice && tag('Stops a backtest', 'red'), x.needs_your_decision && !x.choice && tag('Your choice needed', 'orange')),
         h('span', {class: 'faint'}, `${x.rules} ${x.rules === 1 ? 'rule' : 'rules'}${x.where_found ? ` · ${x.where_found}` : ''}`)),
       h('p', {class: 'note'}, x.meaning),
       x.component_status && x.component_status !== 'explicit' && h('p', {class: 'faint'}, `Recorded as: ${x.component_status.replace(/_/g, ' ')}`),
@@ -240,9 +240,16 @@ function coveragePanel(c, paperHref) {
       x.rules > 0 && h('details', {}, h('summary', {}, 'Where these rules came from'),
         h('ul', {}, h('li', {}, `The paper said it: ${by.explicit || 0}`),
           h('li', {}, `The extraction concluded it: ${by.inferred || 0}`),
-          h('li', {}, `QuantForge supplied it: ${by.quantforge_added || 0}`))));
+          h('li', {}, `Added by you or QuantForge, not the paper: ${by.quantforge_added || 0}`))),
+      gapChoice(x, mine && mine.specId, mine && mine.done));
   };
-  return panel({title: 'What was found in the paper', sub: c.headline, end: btn('Open the paper', {size: 'sm', href: paperHref})},
+  const open = c.open || [];
+  return panel({title: 'What was found in the paper', sub: c.headline, end: h('div', {class: 'row'},
+      mine && btn('Copy to your AI', {size: 'sm', onClick: () => copyToAI(mine.specId)}),
+      mine && open.length > 0 && btn("Paste your AI's answer", {size: 'sm', onClick: () => pasteAnswer(mine.specId, c, mine.done)}),
+      btn('Open the paper', {size: 'sm', href: paperHref}))},
+    h('p', {}, h('b', {}, open.length ? `${open.length} ${open.length === 1 ? 'part is' : 'parts are'} left to decide before a backtest.` : 'Nothing is left to decide.')),
+    (c.decided || []).length > 0 && note('Your choices are saved as chosen. The backtest does not read them yet.'),
     call('error', 'These stop a backtest', c.blocks_backtest),
     call('warn', 'These need your decision: you must choose a value', c.needs_your_decision),
     h('ul', {class: 'parts'}, c.parts.map(part)),

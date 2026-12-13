@@ -61,12 +61,53 @@ computed from the saved spec, so it is instant and free.
 
 - The words about the paper (`what_is_missing`, `implication`, `where_found`) are the paper's story; `meaning` and
   `for_a_backtest` are fixed text. Do not rewrite or soften either.
-- Do not add a button that fills a missing part with a default. Choosing a value for a missing part is the person's
-  decision and has no route yet. Show the gap and stop there; offer "open the paper" instead.
+- Never fill a missing part for the person. Every fill is their own choice, from the three ways below, and is always
+  labelled as theirs (`quantforge_added`), never as the paper's.
 - "Found" means the paper gave it, not that it is correct. Approval still needs the person to compare formulas with the PDF.
 - Admins see the same panel on `/api/admin/specs/{id}` read-only.
 
-## Open question for the owner
+## Update (same day): doing something about a gap, and copying the spec to your own AI
 
-What should a person be able to do about a missing part (supply a value, pick a variant, skip it)? Not decided; the UI
-should not suggest an action until it is.
+Each part in `coverage.parts[]` now also has `can_fill` (true when not found or partial), `choice` (null, or what the
+person decided) and `variants` (existing variants that already add a rule for that part). `coverage` has `open` (parts still
+undecided), `decided`, and `blocks_backtest` / `needs_your_decision` now list only parts with no choice yet.
+
+`choice` is `{choice: "supply"|"variant"|"skip", note, chosen_by, chosen_at, variant_id, variant_name}`.
+
+### Three ways to handle a missing part (one decision per part, changeable)
+
+`POST /api/specs/{id}/gaps/{pillar}` returns the whole updated `coverage`.
+
+| Way | Body | Notes |
+|---|---|---|
+| Supply a value | `{"choice":"supply","rules":[{"description","formula?","timeframe?","data_inputs?","notes?"}],"note?"}` | 1 to 20 rules. Saved as a new variant of the spec marked as QuantForge-added. **409** unless the spec is approved: approve first, show that message. |
+| Use a variant | `{"choice":"variant","variant_id":"<id from parts[].variants>","note?"}` | Only variants that add a rule for this part of this paper. |
+| Skip it | `{"choice":"skip","note?"}` | The backtest runs without that part. Works on any spec status. |
+
+`DELETE /api/specs/{id}/gaps/{pillar}` takes the decision back (returns `coverage`). A variant made by "supply" stays and
+shows up under `variants`. Errors are `400` with a plain message (part already given by the paper, text too long, empty
+rule, variant not for this part).
+
+### Copy the spec to your own AI (Claude, ChatGPT and so on)
+
+- `GET /api/specs/{id}/export?format=prompt|markdown|json` returns `{format, filename, text, characters}`.
+  - `prompt` (default): ready to paste. It names the paper, lists only the missing parts with what the paper leaves out,
+    asks for rules for those parts only in one JSON shape, then includes the extracted spec.
+  - `markdown`: the review sheet. `json`: the raw spec.
+  Design: a "Copy to your AI" button with the three formats (copy to clipboard, and a download using `filename`). QuantForge
+  sends nothing to any AI; the person pastes it themselves. Say that on screen.
+- `POST /api/specs/{id}/import` with `{"text": "<the AI's whole answer>"}` reads the answer and returns
+  `{supplied:[{pillar, rules[]}], skipped:[pillars], problems:[strings]}`. **It writes nothing.** Show the proposed rules per
+  part for the person to read, with `problems` beside them, and let them confirm each: confirming a `supplied` part calls
+  `POST .../gaps/{pillar}` with `choice: "supply"` and those rules; confirming a `skipped` part calls it with `choice: "skip"`.
+  The person can edit the text of a rule before confirming. A `400` means no JSON was found: tell them to ask the AI to
+  answer in the requested shape.
+
+### Added rules for the screen
+
+- Per row, three actions when `can_fill` and no `choice`: "Write my own", "Use an existing variant" (only if `variants` is
+  not empty), "Leave it out". When there is a `choice`, show it (who, when, note) with "Change".
+- Show a clear count of `open` parts: this is what is left to decide before a backtest.
+- A supplied rule must read as the person's, not the paper's: label it "Added by you" everywhere.
+- These routes work on the person's own specs only; an admin sees `choice` read-only on `/api/admin/specs/{id}`.
+- Not built yet and not for the UI to fake: the backtest does not read these choices yet. Say "chosen" not "applied".

@@ -698,3 +698,96 @@ def test_a_spec_whose_file_cannot_be_read_has_no_coverage_but_still_answers(setu
     sign_in(setup.client)
     body = setup.client.get(f"/api/specs/{spec_id}").json()
     assert body["coverage"] is None and body["load_error"]
+
+
+def _filled_spec(setup, tmp_path, approved=True):
+    from quantforge.database.models.strategy import StrategyRecord
+    from tests.strategy.test_review import _make_good_spec
+
+    paper = add_paper(setup.session_factory, owner=TEST_USER, title="Gappy paper")
+    spec_id = add_spec(setup.session_factory, paper)
+    path = tmp_path / "spec.json"
+    path.write_text(_make_good_spec().model_dump_json(), encoding="utf-8")
+    with setup.session_factory() as db:
+        row = db.get(StrategyRecord, uuid.UUID(spec_id))
+        row.file_path = str(path)
+        if approved:
+            row.status = "approved"
+        db.commit()
+    return spec_id
+
+
+def _part(cover, pillar):
+    return next(p for p in cover["parts"] if p["pillar"] == pillar)
+
+
+def test_a_person_can_supply_skip_or_reuse_for_a_part_the_paper_did_not_give(setup, tmp_path):
+    spec_id = _filled_spec(setup, tmp_path)
+    sign_in(setup.client)
+    rule = {"description": "Sell when the close is 2% below the buy price", "notes": "my choice"}
+    done = setup.client.post(f"/api/specs/{spec_id}/gaps/exit", json={"choice": "supply", "rules": [rule]})
+    assert done.status_code == 200
+    exit_ = _part(done.json(), "exit")
+    assert exit_["choice"]["choice"] == "supply" and exit_["choice"]["variant_name"] == "my_exit v1"
+    assert "exit" in done.json()["decided"] and "exit" not in done.json()["open"]
+    # the same variant is now offered for that part, and can be reused after taking the choice back
+    assert [o["name"] for o in exit_["variants"]] == ["my_exit v1"]
+    assert setup.client.delete(f"/api/specs/{spec_id}/gaps/exit").json()["open"].count("exit") == 1
+    again = setup.client.post(f"/api/specs/{spec_id}/gaps/exit", json={"choice": "variant", "variant_id": exit_["variants"][0]["id"]})
+    assert _part(again.json(), "exit")["choice"]["choice"] == "variant"
+    # skipping, with a note
+    skipped = setup.client.post(f"/api/specs/{spec_id}/gaps/portfolio", json={"choice": "skip", "note": "single stock"})
+    assert _part(skipped.json(), "portfolio")["choice"]["note"] == "single stock"
+    # the paper's own spec stays as extracted
+    assert _part(skipped.json(), "entry_signal")["rules"] == 1 and _part(skipped.json(), "entry_signal")["choice"] is None
+
+
+def test_gap_choices_refuse_what_cannot_be_done(setup, tmp_path):
+    spec_id = _filled_spec(setup, tmp_path)
+    sign_in(setup.client)
+    post = lambda pillar, body: setup.client.post(f"/api/specs/{spec_id}/gaps/{pillar}", json=body)  # noqa: E731
+    assert post("entry_signal", {"choice": "skip"}).status_code == 400          # the paper gives it
+    assert post("nonsense", {"choice": "skip"}).status_code == 400
+    assert post("exit", {"choice": "maybe"}).status_code == 400
+    assert post("exit", {"choice": "supply", "rules": []}).status_code == 400
+    assert post("exit", {"choice": "supply", "rules": [{"formula": "x"}]}).status_code == 400
+    assert post("exit", {"choice": "supply", "rules": [{"description": "x" * 2001}]}).status_code == 400
+    assert post("exit", {"choice": "variant", "variant_id": str(uuid.uuid4())}).status_code == 400
+    assert post("exit", {"choice": "variant"}).status_code == 400
+
+
+def test_supplying_a_rule_needs_an_approved_spec_but_skipping_does_not(setup, tmp_path):
+    spec_id = _filled_spec(setup, tmp_path, approved=False)
+    sign_in(setup.client)
+    rule = [{"description": "Sell at 2% loss"}]
+    assert setup.client.post(f"/api/specs/{spec_id}/gaps/exit", json={"choice": "supply", "rules": rule}).status_code == 409
+    assert setup.client.post(f"/api/specs/{spec_id}/gaps/exit", json={"choice": "skip"}).status_code == 200
+
+
+def test_the_spec_can_be_copied_for_the_persons_own_ai_and_the_answer_read_back(setup, tmp_path):
+    spec_id = _filled_spec(setup, tmp_path)
+    sign_in(setup.client)
+    prompt = setup.client.get(f"/api/specs/{spec_id}/export").json()
+    assert prompt["filename"] == "prompt.md" and "Gappy paper" in prompt["text"] and "exit (Exit" in prompt["text"]
+    assert "ONLY for the missing parts" in prompt["text"] and "```json" in prompt["text"] and prompt["characters"] == len(prompt["text"])
+    assert setup.client.get(f"/api/specs/{spec_id}/export?format=json").json()["text"].lstrip().startswith("{")
+    assert "Completeness" in setup.client.get(f"/api/specs/{spec_id}/export?format=markdown").json()["text"]
+    assert setup.client.get(f"/api/specs/{spec_id}/export?format=pdf").status_code == 400
+    reply = ('Here you go:\n```json\n{"supplied":[{"pillar":"exit","rules":[{"description":"Sell after 20 days"}]},'
+             '{"pillar":"entry_signal","rules":[{"description":"changed"}]},{"pillar":"bogus","rules":[]}],"skipped":["portfolio","entry_signal"]}\n```')
+    read = setup.client.post(f"/api/specs/{spec_id}/import", json={"text": reply}).json()
+    assert [s["pillar"] for s in read["supplied"]] == ["exit"] and read["skipped"] == ["portfolio"]
+    assert len(read["problems"]) == 3                                           # nothing was written
+    assert setup.client.get(f"/api/specs/{spec_id}").json()["coverage"]["decided"] == []
+    assert setup.client.post(f"/api/specs/{spec_id}/import", json={"text": "no json here"}).status_code == 400
+    assert setup.client.post(f"/api/specs/{spec_id}/import", json={"text": ""}).status_code == 400
+
+
+def test_nobody_else_can_copy_or_fill_a_spec_that_is_not_theirs(setup, auth_service, tmp_path):
+    spec_id = _filled_spec(setup, tmp_path)
+    sign_in(setup.client)
+    other = second_client(setup, auth_service)
+    assert other.get(f"/api/specs/{spec_id}/export").status_code == 404
+    assert other.post(f"/api/specs/{spec_id}/import", json={"text": "{}"}).status_code == 404
+    assert other.post(f"/api/specs/{spec_id}/gaps/exit", json={"choice": "skip"}).status_code == 404
+    assert other.delete(f"/api/specs/{spec_id}/gaps/exit").status_code == 404

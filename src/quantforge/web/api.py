@@ -33,6 +33,10 @@ from sqlalchemy.orm import Session
 from quantforge.backtesting import paper, paper_review
 from quantforge.database.repositories.agent import Scope
 from quantforge.plans.service import PlanError, PlanService
+from quantforge.strategy.coverage import coverage_report
+from quantforge.strategy.export import build_prompt, parse_reply
+from quantforge.strategy.gaps import GapError, GapService
+from quantforge.strategy.review import ReviewService
 from quantforge.web.user_keys import PROVIDERS, KeyError_, KeyVault
 from quantforge.web.workspace import CURRENT_USER, Workspaces, oldest_user
 from quantforge.web.jobs import JobQueue, Runner, run_cli
@@ -887,8 +891,87 @@ def install(app: FastAPI, base: Backend) -> None:
                                "detail": i.detail} for i in summary.checklist.items],
                 "checklist_passed": summary.checklist.passed,
                 "sheet": _render_markdown(summary),
-                "coverage": coverage_report(summary.spec) if summary.spec is not None else None,
+                "coverage": _coverage(db, r.id, summary.spec),
             }
+
+    def _gaps(db: Session) -> GapService:
+        return GapService(db, b.root / "research_library")
+
+    def _coverage(db: Session, strategy_id: uuid.UUID, spec) -> dict | None:
+        if spec is None:
+            return None
+        gaps = _gaps(db)
+        return coverage_report(spec, gaps.choices(strategy_id), gaps.options(strategy_id))
+
+    def _loaded_spec(db: Session, ident: uuid.UUID):
+        from quantforge.database.models.strategy import StrategyRecord as Spec
+
+        record = db.get(Spec, ident)
+        summary = ReviewService(db).get_review_summary(ident)
+        if record is None or summary.spec is None:
+            raise HTTPException(409, summary.load_error or "the spec file could not be read")
+        return record, summary
+
+    @app.get("/api/specs/{spec_id}/export")
+    def spec_export(spec_id: str, request: Request, format: str = "prompt") -> dict:
+        """The spec as text to copy into the person's own AI: a ready prompt, the review sheet, or the raw spec JSON."""
+        from quantforge.cli.commands.strategy_review import _render_markdown
+        from quantforge.database.models.paper import PaperRecord
+
+        ident = _uuid(spec_id)
+        _own_spec(ident, request)
+        if format not in {"prompt", "markdown", "json"}:
+            raise HTTPException(400, "format must be prompt, markdown or json")
+        with b.sessions() as db:
+            record, summary = _loaded_spec(db, ident)
+            sheet = _render_markdown(summary)
+            if format == "markdown":
+                text, name = sheet, "spec.md"
+            elif format == "json":
+                text, name = summary.spec.model_dump_json(indent=2), "spec.json"
+            else:
+                paper = db.get(PaperRecord, record.paper_id)
+                text, name = build_prompt(paper.title if paper else "", sheet, _coverage(db, ident, summary.spec)), "prompt.md"
+        return {"format": format, "filename": name, "text": text, "characters": len(text)}
+
+    @app.post("/api/specs/{spec_id}/import")
+    async def spec_import(spec_id: str, request: Request) -> dict:
+        """Read the AI's answer into rules to review. Writes nothing; fill each part with POST .../gaps/{pillar}."""
+        ident = _uuid(spec_id)
+        _own_spec(ident, request)
+        text = _body(await request.body()).get("text")
+        with b.sessions() as db:
+            _, summary = _loaded_spec(db, ident)
+            try:
+                return parse_reply(text, _coverage(db, ident, summary.spec), _user(request))
+            except GapError as error:
+                raise HTTPException(400, str(error)) from None
+
+    @app.post("/api/specs/{spec_id}/gaps/{pillar}")
+    async def spec_gap_decide(spec_id: str, pillar: str, request: Request) -> dict:
+        """Supply a rule, use an existing variant, or skip a part the paper did not give."""
+        ident = _uuid(spec_id)
+        _own_spec(ident, request)
+        body = _body(await request.body())
+        with b.sessions() as db:
+            _, summary = _loaded_spec(db, ident)
+            try:
+                _gaps(db).decide(summary.spec, ident, pillar, body, _user(request))
+            except GapError as error:
+                raise HTTPException(409 if "approve the spec" in str(error) else 400, str(error)) from None
+            db.commit()
+            return _coverage(db, ident, summary.spec)
+
+    @app.delete("/api/specs/{spec_id}/gaps/{pillar}")
+    def spec_gap_undo(spec_id: str, pillar: str, request: Request) -> dict:
+        """Take a decision back; the part is open again. A variant made by 'supply' stays, it is just not chosen."""
+        ident = _uuid(spec_id)
+        _own_spec(ident, request)
+        with b.sessions() as db:
+            _, summary = _loaded_spec(db, ident)
+            _gaps(db).undo(ident, pillar)
+            db.commit()
+            return _coverage(db, ident, summary.spec)
 
     @app.post("/api/specs/{spec_id}/approve")
     async def approve_spec(spec_id: str, request: Request) -> dict:
