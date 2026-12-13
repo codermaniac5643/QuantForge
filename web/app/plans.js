@@ -13,11 +13,17 @@ const Plan = (() => {
   };
 })();
 
+const unlimited = me => Boolean(me.is_owner || me.is_admin);
+
 const FEATURES = {
   agent_chat: {name: 'The agent', what: 'Chat, the daily note, its requests and what it spends.'},
   live_prices: {name: 'Live prices', what: 'Prices while the market is open, through your Upstox sign-in.'},
   extractions: {name: 'More extractions', what: 'Pull the trading rules out of more papers.'},
 };
+
+/** An amount of a catalogue plan, or --- while its price is not announced. */
+const amount = (p, v) => (p.price_announced === false ? '---' : fmt.inr(v));
+const saving = p => (p.price_announced === false ? '' : ` (saves ${fmt.inr(p.yearly_saves)})`);
 
 /** What a catalogue plan includes, as [name, value]; value true/false or words. */
 function planFeatures(p) {
@@ -55,8 +61,8 @@ function upgradeCard(detail, {onLeaveCard} = {}) {
     const p = c.plans.find(x => x.plan === (detail.needed_plan || 'pro'));
     if (!p) return price.replaceChildren();
     price.replaceChildren(
-      h('p', {}, h('b', {class: 'mid'}, fmt.inr(p.monthly)), ' a month, or ', h('b', {}, fmt.inr(p.yearly)),
-        ` a year (saves ${fmt.inr(p.yearly_saves)})`),
+      h('p', {}, h('b', {class: 'mid'}, amount(p, p.monthly)), ' a month, or ', h('b', {}, amount(p, p.yearly)),
+        ` a year${saving(p)}`),
       featureList(p),
       h('div', {class: 'row'}, btn(`Upgrade to ${p.label}`, {kind: 'go', onClick: () => checkout(p)}),
         btn('Compare plans', {href: '#/plans', onClick: onLeaveCard})));
@@ -97,12 +103,13 @@ function yourPlan(me, catalogue, account) {
   return panel({title: 'Your plan', end: h('span', {class: 'tag purple'}, me.label)},
     me.expired && banner('warn', 'Your paid plan has ended', 'You are on Free now. Everything you made is still here.'),
     h('p', {}, me.is_owner ? 'You own this QuantForge, so no limit applies to you.'
+      : me.is_admin ? 'You are an admin, so no limit applies to you.'
       : me.expires_at ? `Paid ${me.period === 'yearly' ? 'yearly' : 'monthly'}, until ${fmt.date(me.expires_at)}.`
       : 'Free, with no end date.'),
     h('div', {class: 'stack', style: {gap: '0.375rem'}},
-      h('span', {class: 'note'}, x.limit == null || me.is_owner ? `Paid extractions: ${x.used} used, no limit` : `Paid extractions: ${x.used} of ${x.limit} used`),
-      x.limit != null && !me.is_owner && h('div', {class: `meter${share >= 1 ? ' bad' : ''}`, style: {'--w': `${share * 100}%`}})),
-    entry && !me.is_owner && featureList(entry),
+      h('span', {class: 'note'}, x.limit == null || unlimited(me) ? `Paid extractions: ${x.used} used, no limit` : `Paid extractions: ${x.used} of ${x.limit} used`),
+      x.limit != null && !unlimited(me) && h('div', {class: `meter${share >= 1 ? ' bad' : ''}`, style: {'--w': `${share * 100}%`}})),
+    entry && !unlimited(me) && featureList(entry),
     h('p', {class: 'faint'}, `Signed in as ${account.username}. ${account.email ? `Email: ${account.email}` : 'No email on this account.'}`));
 }
 
@@ -110,16 +117,17 @@ function pricing(me, catalogue) {
   const grid = h('div', {class: 'grid prices', style: {'--min': '15rem'}});
   let period = me.period === 'yearly' ? 'yearly' : 'monthly';
   const draw = () => grid.replaceChildren(...catalogue.plans.map(p => {
-    const current = !me.is_owner && p.plan === me.plan;
+    const current = !unlimited(me) && p.plan === me.plan;
     const free = !p.monthly;
     return h('div', {class: `price${current ? ' current' : ''}`},
       h('div', {class: 'row between'}, h('h3', {}, p.label), current && tag('Your plan', 'purple')),
-      h('p', {}, h('b', {class: 'mid'}, fmt.inr(period === 'yearly' ? p.yearly : p.monthly)), ` a ${period === 'yearly' ? 'year' : 'month'}`),
+      h('p', {}, h('b', {class: 'mid'}, amount(p, period === 'yearly' ? p.yearly : p.monthly)), ` a ${period === 'yearly' ? 'year' : 'month'}`),
       h('span', {class: 'faint'}, free ? 'No card needed'
+        : p.price_announced === false ? 'Price to be announced'
         : period === 'yearly' ? `Saves ${fmt.inr(p.yearly_saves)} (${p.yearly_discount_percent}% off)`
         : `or ${fmt.inr(p.yearly)} a year, saving ${fmt.inr(p.yearly_saves)}`),
       featureList(p),
-      !free && !current && !me.is_owner && btn(`Upgrade to ${p.label}`, {kind: 'go', onClick: () => checkout(p)}));
+      !free && !current && !unlimited(me) && btn(`Upgrade to ${p.label}`, {kind: 'go', onClick: () => checkout(p)}));
   }));
   const choose = (value, label) => h('button', {type: 'button', 'aria-pressed': String(value === period), onclick: e => {
     period = value;

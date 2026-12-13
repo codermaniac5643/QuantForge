@@ -39,13 +39,15 @@ class Config:
     currency: str
     yearly_discount_percent: int
     plans: dict
+    prices_announced: bool = True
 
     @classmethod
     def load(cls, config_dir: Path) -> "Config":
         raw = json.loads((config_dir / "plans.json").read_text(encoding="utf-8"))
         if "free" not in raw["plans"]:
             raise ValueError("config/plans.json needs a free plan")
-        return cls(raw["currency"], int(raw["yearly_discount_percent"]), raw["plans"])
+        return cls(raw["currency"], int(raw["yearly_discount_percent"]), raw["plans"],
+                   bool(raw.get("prices_announced", True)))
 
     def price(self, plan: str, period: str) -> int:
         """Whole rupees: monthly, or twelve months less the yearly discount."""
@@ -62,6 +64,7 @@ class Config:
                 "monthly": self.price(name, "monthly"), "yearly": self.price(name, "yearly"),
                 "yearly_saves": self.price(name, "monthly") * 12 - self.price(name, "yearly"),
                 "yearly_discount_percent": self.yearly_discount_percent if p["monthly_price"] else 0,
+                "price_announced": self.prices_announced or not p["monthly_price"],
                 "extractions": p["extractions"], "agent_chat": p["agent_chat"], "live_prices": p["live_prices"],
             })
         return out

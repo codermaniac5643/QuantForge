@@ -64,6 +64,18 @@ window.QFNav = (() => {
     t.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { t.classList.remove('open'); b.setAttribute('aria-expanded', 'false'); } });
   }
 
+  /** The highlight slides to this item when it is pointed at or focused. */
+  function follow(nav, a) {
+    const move = () => {
+      const glow = nav.querySelector('.nav-glow');
+      glow.style.width = `${a.offsetWidth}px`;
+      glow.style.transform = `translateX(${a.offsetLeft - nav.scrollLeft}px)`;
+      glow.style.opacity = '1';
+    };
+    a.addEventListener('pointerenter', move);
+    a.addEventListener('focus', move);
+  }
+
   function build(nav) {
     nav.replaceChildren();
     const glow = el('span', {class: 'nav-glow', 'aria-hidden': 'true'});
@@ -82,27 +94,30 @@ window.QFNav = (() => {
     if (me) toggleable(me, false);
     document.addEventListener('click', e => { if (!e.target.closest('.grp, .me')) close(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
-    nav.querySelectorAll(':scope > a, .grp > button').forEach(a => {
-      const move = () => {
-        glow.style.width = `${a.offsetWidth}px`;
-        glow.style.transform = `translateX(${a.offsetLeft - nav.scrollLeft}px)`;
-        glow.style.opacity = '1';
-      };
-      a.addEventListener('pointerenter', move);
-      a.addEventListener('focus', move);
-    });
+    nav.querySelectorAll(':scope > a, .grp > button').forEach(a => follow(nav, a));
     nav.addEventListener('pointerleave', () => { glow.style.opacity = '0'; });
   }
 
   /** Marks the section and page shown now: first is the route's first part ('home' on the dashboard). */
   function mark(first, path = '') {
     document.querySelectorAll('.nav .grp').forEach(g => g.classList.toggle('on', g.dataset.owns.split(' ').includes(first)));
-    document.querySelectorAll('.nav > a').forEach(a => a.classList.toggle('on', a.dataset.nav === first));
+    document.querySelectorAll('.nav > a').forEach(a => a.classList.toggle('on', a.dataset.nav === first.split('-')[0]));
     document.querySelectorAll('.nav .menu a[data-path]').forEach(a => a.classList.toggle('on', a.dataset.path === path));
+  }
+
+  /** The Admin entry, for admins only. The server refuses everyone else whatever the page shows. */
+  function admin(is) {
+    const nav = document.querySelector('.nav');
+    if (!is || !nav || nav.querySelector('[data-nav="admin"]')) return;
+    const a = el('a', {href: '/app/#/admin', 'data-nav': 'admin'}, 'Admin');
+    nav.insertBefore(a, nav.querySelector('.nav-glow'));
+    a.classList.toggle('on', /^#\/admin/.test(location.hash));
+    follow(nav, a);
   }
 
   /** A lock on what this person's plan leaves out. The entry stays: nothing is hidden. */
   function lock(plan) {
+    admin(plan.is_admin);
     const item = document.querySelector('.nav .menu a[data-path="agent"]');
     if (!item) return;
     item.classList.toggle('locked', !plan.agent_chat);

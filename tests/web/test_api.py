@@ -671,3 +671,30 @@ def test_an_admin_who_is_not_the_owner_is_not_limited_by_a_plan(setup, auth_serv
         paper = add_paper(setup.session_factory, owner=SECOND[0], title=f"P{n}")
         assert other.post(f"/api/papers/{paper}/extract", json={"confirm_paid": True}).status_code == 200
         setup.backend.jobs.wait()
+
+
+def test_a_spec_says_what_was_found_in_the_paper_and_what_was_not(setup, tmp_path):
+    from quantforge.database.models.strategy import StrategyRecord
+    from tests.strategy.test_review import _make_good_spec
+
+    paper = add_paper(setup.session_factory, owner=TEST_USER, title="Mine")
+    spec_id = add_spec(setup.session_factory, paper)
+    path = tmp_path / "spec.json"
+    path.write_text(_make_good_spec().model_dump_json(), encoding="utf-8")
+    with setup.session_factory() as db:
+        db.get(StrategyRecord, uuid.UUID(spec_id)).file_path = str(path)
+        db.commit()
+    sign_in(setup.client)
+    cover = setup.client.get(f"/api/specs/{spec_id}").json()["coverage"]
+    assert cover["found"] == 1 and cover["not_found"] == 8 and len(cover["parts"]) == 9
+    assert cover["headline"].startswith("The paper gives 1 of 9 parts")
+    exit_ = next(p for p in cover["parts"] if p["pillar"] == "exit")
+    assert exit_["state"] == "not_found" and exit_["for_a_backtest"]
+
+
+def test_a_spec_whose_file_cannot_be_read_has_no_coverage_but_still_answers(setup):
+    paper = add_paper(setup.session_factory, owner=TEST_USER, title="Mine")
+    spec_id = add_spec(setup.session_factory, paper)
+    sign_in(setup.client)
+    body = setup.client.get(f"/api/specs/{spec_id}").json()
+    assert body["coverage"] is None and body["load_error"]

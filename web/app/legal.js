@@ -140,7 +140,7 @@ const LEGAL_DOCS = [
         title: 'What we claim',
         body: [
           DISCLAIMER,
-          'We make only claims the app can show: a strategy\'s marks come from a backtest you can open, case by case. There are no testimonials or star ratings, and none are invented. Prices shown are the plan prices, with none hidden; nothing is charged yet.',
+          'We make only claims the app can show: a strategy\'s marks come from a backtest you can open, case by case. There are no testimonials or star ratings, and none are invented. Paid plan prices are shown as --- until they are announced; nothing is charged yet.',
         ],
       },
       {

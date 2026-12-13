@@ -128,7 +128,7 @@ PAGES.paper = (view, id) => screen(view, () => api.get(`/api/papers/${q(id)}`), 
     const counted = !me.is_owner && x.limit != null;
     if (counted && x.left === 0 && !own.length)
       return upgradePrompt({code: 'limit_reached', feature: 'extractions', limit: x.limit, used: x.used, per: x.per, needed_plan: 'pro'});
-    const paysMoney = me.is_owner || own.length > 0;
+    const paysMoney = me.is_owner || me.is_admin || own.length > 0;
     const ok = await ask({
       title: 'Start a paid extraction?',
       body: [
@@ -173,7 +173,6 @@ PAGES.paper = (view, id) => screen(view, () => api.get(`/api/papers/${q(id)}`), 
 // ── a spec ──────────────────────────────────────────────────────────────────
 PAGES.spec = (view, id) => screen(view, () => api.get(`/api/specs/${q(id)}`), (s, reload) => {
   const decidable = s.status === 'draft' || s.status === 'under_review';
-  const passed = s.checklist.filter(c => c.passed).length;
   const approve = async e => {
     const button = e.currentTarget;
     const ok = await ask({title: 'Approve this spec?', body: h('p', {}, 'Approval lets this spec become a backtest contract.'),
@@ -185,18 +184,27 @@ PAGES.spec = (view, id) => screen(view, () => api.get(`/api/specs/${q(id)}`), (s
     const notes = await ask({title: 'Reject this spec?', field: 'What needs correcting', confirm: 'Reject', danger: true});
     if (typeof notes === 'string' && await act(`/api/specs/${q(id)}/reject`, {notes}, 'Spec rejected.', button)) reload();
   };
-  const share = s.checklist.length ? passed / s.checklist.length : 0;
   return [
     pageHead({title: `Spec v${s.version}, ${s.variant}`, tags: tag(s.status), sub: link('Open the paper', href(`papers/${s.paper_id}`)),
       actions: decidable && [btn('Reject', {kind: 'danger', onClick: reject}), btn('Approve', {kind: 'go', onClick: approve})]}),
-    s.load_error && banner('error', 'The spec file could not be read', s.load_error),
     decidable && banner('', 'Compare every formula and parameter with the PDF pages the sheet cites before approving.'),
+    specSections(s, href(`papers/${s.paper_id}`)),
+  ];
+});
+
+/** Everything below a spec's heading: what was found, the checklist and the review sheet. */
+function specSections(s, paperHref) {
+  const passed = s.checklist.filter(c => c.passed).length;
+  const share = s.checklist.length ? passed / s.checklist.length : 0;
+  return [
+    s.load_error && banner('error', 'The spec file could not be read', s.load_error),
     stats([
       {label: 'Checks passing', value: `${passed} of ${s.checklist.length}`, tone: s.checklist_passed ? 1 : -1},
       {label: 'Completeness', value: (s.completeness_class || '—').replace(/_/g, ' ')},
       {label: 'Extracted by', value: s.extracted_by || '—'},
       {label: 'Reviewed by', value: s.reviewed_by || '—'},
     ]),
+    s.coverage && coveragePanel(s.coverage, paperHref),
     panel({title: 'Checklist', sub: `${passed} of ${s.checklist.length} checks pass`,
       end: h('div', {style: {width: '10rem'}}, h('div', {class: `meter${share < 1 ? ' bad' : ''}`, style: {'--w': `${share * 100}%`}}))},
       table({rows: s.checklist, cols: [
@@ -207,7 +215,39 @@ PAGES.spec = (view, id) => screen(view, () => api.get(`/api/specs/${q(id)}`), (s
       ]})),
     panel({title: 'Review sheet', sub: 'The rules, formulas, evidence and flags, with the page each came from.'}, markdown(s.sheet)),
   ];
-});
+}
+
+// ── what the paper gave and what it did not ─────────────────────────────────
+const PART_STATE = {found: ['✓ Found', 'green'], partial: ['◐ Partial', 'orange'], not_found: ['✕ Not found', 'red']};
+
+/** The server's account of the nine strategy parts, shown as it is: nothing here fills a gap. */
+function coveragePanel(c, paperHref) {
+  const label = key => (c.parts.find(x => x.pillar === key) || {}).label || key.replace(/_/g, ' ');
+  const call = (kind, title, keys) => keys.length > 0 && banner(kind, title, keys.map(label).join(', '));
+  const part = x => {
+    const [word, color] = PART_STATE[x.state] || [x.state, ''];
+    const by = x.rules_by_source || {};
+    return h('li', {class: `part ${x.state}`},
+      h('div', {class: 'row between'},
+        h('div', {class: 'row'}, h('h3', {}, x.label), tag(word, color),
+          x.blocks_backtest && tag('Stops a backtest', 'red'), x.needs_your_decision && tag('Your choice needed', 'orange')),
+        h('span', {class: 'faint'}, `${x.rules} ${x.rules === 1 ? 'rule' : 'rules'}${x.where_found ? ` · ${x.where_found}` : ''}`)),
+      h('p', {class: 'note'}, x.meaning),
+      x.component_status && x.component_status !== 'explicit' && h('p', {class: 'faint'}, `Recorded as: ${x.component_status.replace(/_/g, ' ')}`),
+      x.state !== 'found' && x.what_is_missing && h('p', {}, h('b', {}, 'What is missing: '), x.what_is_missing),
+      x.state !== 'found' && x.implication && h('p', {}, h('b', {}, 'What that means: '), x.implication),
+      x.state !== 'found' && x.for_a_backtest && h('p', {}, h('b', {}, 'For a backtest: '), x.for_a_backtest),
+      x.rules > 0 && h('details', {}, h('summary', {}, 'Where these rules came from'),
+        h('ul', {}, h('li', {}, `The paper said it: ${by.explicit || 0}`),
+          h('li', {}, `The extraction concluded it: ${by.inferred || 0}`),
+          h('li', {}, `QuantForge supplied it: ${by.quantforge_added || 0}`))));
+  };
+  return panel({title: 'What was found in the paper', sub: c.headline, end: btn('Open the paper', {size: 'sm', href: paperHref})},
+    call('error', 'These stop a backtest', c.blocks_backtest),
+    call('warn', 'These need your decision: you must choose a value', c.needs_your_decision),
+    h('ul', {class: 'parts'}, c.parts.map(part)),
+    note('Found means the paper gave it, not that it is correct. Compare formulas with the PDF before approving.'));
+}
 
 // ── jobs ────────────────────────────────────────────────────────────────────
 function jobList(jobs) {

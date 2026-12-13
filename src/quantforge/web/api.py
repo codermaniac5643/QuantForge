@@ -870,6 +870,7 @@ def install(app: FastAPI, base: Backend) -> None:
 
     def _spec_view(ident: uuid.UUID) -> dict:
         from quantforge.cli.commands.strategy_review import _render_markdown
+        from quantforge.strategy.coverage import coverage_report
         from quantforge.strategy.review import ReviewService
 
         with b.sessions() as db:
@@ -886,6 +887,7 @@ def install(app: FastAPI, base: Backend) -> None:
                                "detail": i.detail} for i in summary.checklist.items],
                 "checklist_passed": summary.checklist.passed,
                 "sheet": _render_markdown(summary),
+                "coverage": coverage_report(summary.spec) if summary.spec is not None else None,
             }
 
     @app.post("/api/specs/{spec_id}/approve")

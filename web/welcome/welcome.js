@@ -183,8 +183,8 @@ fetch('/api/plans').then(r => (r.ok ? r.json() : Promise.reject(new Error(r.stat
     cta.href = '/signin/#signup';
     return el('article', 'price-card',
       el('h3', '', p.label),
-      el('p', 'amount', el('b', '', inr.format(yearly ? p.yearly : p.monthly)), ` a ${yearly ? 'year' : 'month'}`),
-      el('p', 'saving', !p.monthly ? 'No card needed' : yearly ? `Saves ${inr.format(p.yearly_saves)} (${p.yearly_discount_percent}% off)` : `or ${inr.format(p.yearly)} a year`),
+      el('p', 'amount', el('b', '', p.price_announced === false ? '---' : inr.format(yearly ? p.yearly : p.monthly)), ` a ${yearly ? 'year' : 'month'}`),
+      el('p', 'saving', !p.monthly ? 'No card needed' : p.price_announced === false ? 'Price to be announced' : yearly ? `Saves ${inr.format(p.yearly_saves)} (${p.yearly_discount_percent}% off)` : `or ${inr.format(p.yearly)} a year`),
       el('ul', '', ...included(p).map(t => el('li', '', t))),
       cta);
   }));

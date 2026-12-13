@@ -8,6 +8,7 @@ const PARENTS = {
   papers: ['papers', 'Papers'], specs: ['papers', 'Papers'], strategies: ['strategies', 'Strategies'],
   backtests: ['backtests', 'Backtests'], contracts: ['backtests', 'Backtests'], accounts: ['accounts', 'Accounts'],
   replays: ['replays', 'Replays'], legal: ['legal', 'Legal pages'],
+  admin: ['admin', 'People'], 'admin-paper': ['admin', 'People'], 'admin-spec': ['admin', 'People'],
 };
 
 function readRoute() {
@@ -24,12 +25,13 @@ function pick(route) {
   if (id != null) {
     if (first === 'papers' && id === 'import') return v => PAGES.importPaper(v);
     const one = {papers: 'paper', specs: 'spec', strategies: 'strategy', backtests: 'backtest', contracts: 'contract',
-      accounts: 'account', replays: 'replay', legal: 'legalDoc'}[first];
+      accounts: 'account', replays: 'replay', legal: 'legalDoc',
+      admin: 'adminUser', 'admin-paper': 'adminPaper', 'admin-spec': 'adminSpec'}[first];
     return one ? v => PAGES[one](v, id, route) : null;
   }
   const all = {papers: 'papers', pipeline: 'pipeline', jobs: 'jobs', strategies: 'strategies', backtests: 'backtests',
     accounts: 'accounts', replays: 'replays', reviews: 'reviews', agent: 'agent', audit: 'audit', system: 'system',
-    plans: 'plans', keys: 'keys', legal: 'legal', charts: 'charts'}[first];
+    plans: 'plans', keys: 'keys', legal: 'legal', charts: 'charts', admin: 'admin'}[first];
   return all ? v => PAGES[all](v, route) : null;
 }
 
