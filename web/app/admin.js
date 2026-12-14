@@ -96,7 +96,8 @@ PAGES.adminPaper = (view, id) => adminScreen(view, () => api.get(`/api/admin/pap
   pageHead({title: p.title, tags: [tag('read only'), tag(p.step)],
     sub: [link(`${p.owner}'s library`, href(`admin/${p.owner}`)), p.arxiv_id && ` · arXiv ${p.arxiv_id}`, p.doi && ` · ${p.doi}`]}),
   panel({title: 'Specs'}, table({rows: p.specs, empty: empty('No spec yet'), cols: [
-    {head: 'Version', cell: s => link(`v${s.version}, ${s.variant}`, href(`admin-spec/${s.id}`))},
+    {head: 'Version', cell: s => h('div', {class: 'row'}, link(`v${s.version}, ${s.variant}`, href(`admin-spec/${s.id}`)),
+      btn('View details', {size: 'sm', href: href(`admin-spec/${s.id}`)}))},
     {head: 'Status', cell: s => tag(s.status)},
     {head: 'Completeness', cell: s => h('span', {class: 'note'}, (s.completeness || '—').replace(/_/g, ' '))},
     {head: 'Made', end: true, cell: s => mono(fmt.date(s.created_at))},

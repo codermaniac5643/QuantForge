@@ -115,6 +115,7 @@ PAGES.paper = (view, id) => screen(view, () => api.get(`/api/papers/${q(id)}`), 
   const running = p.jobs.find(j => j.state === 'queued' || j.state === 'running');
   if (running) every(4000, reload);
   const at = JOURNEY.indexOf(p.step);
+  const latest = p.specs[p.specs.length - 1];
   const authors = (p.authors || []).map(a => (typeof a === 'string' ? a : a.name)).slice(0, 6).join(', ');
   const doAct = (path, message) => async e => { if (await act(path, {}, message, e.currentTarget)) setTimeout(reload, 600); };
 
@@ -153,9 +154,10 @@ PAGES.paper = (view, id) => screen(view, () => api.get(`/api/papers/${q(id)}`), 
       p.step === 'rejected' && banner('error', 'The latest spec was rejected', 'Extract again to make a new version.'),
       running && banner('', `Running: ${running.label}`, 'This page refreshes on its own until it ends.'),
       h('div', {class: 'row'},
+        latest && btn(p.specs.length > 1 ? 'View latest details' : 'View details', {kind: 'go', href: href(`specs/${latest.id}`)}),
         !p.has_pdf && p.arxiv_id && btn('Download the PDF', {disabled: Boolean(running), onClick: doAct(`/api/papers/${q(p.id)}/acquire`, 'Downloading the PDF.')}),
         p.has_pdf && p.state !== 'processed' && btn('Read the PDF', {disabled: Boolean(running), onClick: doAct(`/api/papers/${q(p.id)}/process`, 'Splitting the PDF into sections.')}),
-        p.state === 'processed' && btn(p.specs.length ? 'Extract again (paid)' : 'Extract the strategy (paid)', {kind: 'go', disabled: Boolean(running), onClick: extract})),
+        p.state === 'processed' && btn(p.specs.length ? 'Extract again (paid)' : 'Extract the strategy (paid)', {kind: latest ? 'ghost' : 'go', disabled: Boolean(running), onClick: extract})),
       note('Importing, downloading and reading are free. Extraction makes paid model calls and asks first.')),
     panel({title: 'Specs', sub: 'Each extraction makes a version. Open one to review it against the PDF.'},
       table({rows: p.specs, empty: empty('No spec yet', 'Read the PDF, then extract the strategy.'), cols: [
