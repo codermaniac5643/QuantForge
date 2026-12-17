@@ -397,11 +397,11 @@ fieldset.rule summary { cursor: pointer; margin-bottom: 0.5rem; font-size: 0.812
 .live-job { display: grid; gap: 0.5rem; padding: 0.875rem 1rem; border-radius: 0.875rem; background: rgba(109, 74, 255, 0.07);
   border: 1px solid rgba(109, 74, 255, 0.16); }
 .live-job b { font-size: 0.875rem; } .live-job span { font-size: 0.8125rem; color: var(--ink-soft); }
-.live-job .bar { height: 0.5rem; border-radius: 0.25rem; background: #ECE8F8; overflow: hidden; }
-.live-job .bar[hidden] { display: none; }
-.live-job .bar i { display: block; height: 100%; border-radius: inherit; transform-origin: left; transform: scaleX(var(--p, 0));
+.live-job .job-bar { height: 0.5rem; border-radius: 0.25rem; background: #ECE8F8; overflow: hidden; }
+.live-job .job-bar[hidden] { display: none; }
+.live-job .job-bar i { display: block; height: 100%; border-radius: inherit; transform-origin: left; transform: scaleX(var(--p, 0));
   background: linear-gradient(90deg, var(--violet), var(--pink)); transition: transform 0.6s var(--out); }
-@media (prefers-reduced-motion: reduce) { .live-job .bar i { transition: none; } }
-.live-job .bar i { animation: working 1.8s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .live-job .job-bar i { transition: none; } }
+.live-job .job-bar i { animation: working 1.8s ease-in-out infinite; }
 @keyframes working { 50% { opacity: 0.7; } }
-@media (prefers-reduced-motion: reduce) { .live-job .bar i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .live-job .job-bar i { animation: none; } }

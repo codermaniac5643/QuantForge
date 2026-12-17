@@ -6,11 +6,11 @@
 
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-required-4169E1?logo=postgresql&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-1280%20passed-2ea44f)
+![Tests](https://img.shields.io/badge/tests-1640%20passed-2ea44f)
 ![Backtest](https://img.shields.io/badge/backtest-deterministic-8A2BE2)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
 
-[Results](#-results) · [How it works](#-how-it-works) · [Quick start](#-quick-start) · [Walkthrough](#-from-pdf-to-backtest) · [Commands](#-command-reference) · [Docs](#-documentation)
+[Results](#-results) · [The app](#-the-app) · [How it works](#-how-it-works) · [Quick start](#-quick-start) · [Walkthrough](#-from-pdf-to-backtest) · [Commands](#-command-reference) · [Docs](#-documentation)
 
 </div>
 
@@ -96,6 +96,31 @@ Pass marks: worst drawdown within 35%, and yearly return, Sharpe ratio and retur
 - ⚠️ **Hindsight flatters these figures.** Much of this history was calculated after the fact: NSE dates the [Momentum 30 launch](https://www.niftyindices.com/Factsheet/Factsheet_Nifty200_Momentum30.pdf) to 25 August 2020. The other launch dates were not checked.
 - 🧪 **A simpler home-made momentum rule did not pass.** Exploratory 10-stock versions earned more than the index only with much larger falls (45%), or failed outright once scaled for volatility ([previews](docs/spec/BACKTEST_RUNS.md)).
 - 🔒 The 2023 onwards final test period has not been looked at for these indices.
+
+## 🖥 The app
+
+`quantforge serve` opens a web app for the whole path, from a paper to a paper-trading account. Every person gets a private workspace: their own papers, specs, backtests and accounts. The screenshots below use a demo account and sample data.
+
+| | |
+|---|---|
+| ![Home](docs/screenshots/home.png) | ![Papers](docs/screenshots/papers.png) |
+| **Home**: the five steps from paper to trade, and what is waiting for you | **Papers**: your library, where each paper is, and delete (blocked while a job runs) |
+
+**Extraction shows its progress.** A running extraction has a live bar, the current step, how long earlier parts took and the time so far. The page updates in place and does not blink, and you can leave and come back.
+
+![Extraction progress](docs/screenshots/paper-extracting.png)
+
+**It tells you what the paper did not say.** Each spec has a panel for the nine strategy parts: found, partial or not found, with what is missing and what that means for a backtest. For each gap you can **write your own** rule (kept as a separate variant), **leave it out**, or **copy the spec to your own AI** (prompt, markdown or JSON) and paste its answer back. Nothing is filled in for you.
+
+![Spec coverage](docs/screenshots/spec-coverage.png)
+
+**Plans.** Free gives 2 paid extractions a day (midnight India time); Pro and Premium are shown with prices to come. Runs on your own API key are not counted. There is no checkout yet. An admin can look at users' papers and plans, read only. Single sign-on through a central OAuth server is optional.
+
+![Plans](docs/screenshots/plans.png)
+
+**Charts.** A MarketSmith-style chart of NSE shares on the same adjusted prices the backtests use ([CHARTS.md](docs/spec/CHARTS.md)).
+
+![Charts](docs/screenshots/charts.png)
 
 ## 🧭 How it works
 
@@ -326,7 +351,7 @@ Display only: live prices never change a ledger ([LIVE_PRICES.md](docs/spec/LIVE
 <details>
 <summary><b>🖥 App and chart page</b>: <code>quantforge serve</code>, <code>quantforge charts build</code></summary>
 
-The app ([WEB_APP.md](docs/spec/WEB_APP.md)) is a React app in a light violet-to-pink glass design, built with Astryx components. A navbar groups research, strategies, paper trading and the agent, and a Plans page is ready for paid plans later. It covers paper import (arXiv or PDF), processing, paid extraction (asks first) and spec review, plus backtests with final capital, the paper accounts with live prices, the **review-day gate** (approve or reject each account's waiting list), the audit log, and the agent's note and chat.
+The app ([WEB_APP.md](docs/spec/WEB_APP.md)) is plain HTML, CSS and JavaScript in `web/app/` (no build step), in a light violet-to-pink glass design. A navbar groups research, strategies, paper trading and the agent, and a Plans page is ready for paid plans later. It covers paper import (arXiv or PDF), processing, paid extraction (asks first) and spec review, plus backtests with final capital, the paper accounts with live prices, the **review-day gate** (approve or reject each account's waiting list), the audit log, and the agent's note and chat.
 
 A MarketSmith-style chart of any of about 1,250 NSE shares, using the same adjusted prices the backtests use, with the Nifty 200 band and a relative-strength line ([CHARTS.md](docs/spec/CHARTS.md)). Every paper fill shows as an arrow. A trade list shows P&L, and each account's starting and final capital is shown. Charts print to A4 or export as PDF, JPG or PNG. It is read only, runs on 127.0.0.1 only, and needs a sign-in ([WEB_AUTH.md](docs/spec/WEB_AUTH.md)): run `alembic upgrade head` and `quantforge auth add-user <name>` once.
 
@@ -383,6 +408,7 @@ docs/                   specs, plans, reviews
 | Live prices (Upstox websocket) | ✅ Working, display only |
 | Chart page with paper trades, print and export | ✅ Working ([CHARTS.md](docs/spec/CHARTS.md)) |
 | Web sign-in (JWT, 12-hour sessions, lockout, CSRF) | ✅ Working ([WEB_AUTH.md](docs/spec/WEB_AUTH.md)) |
+| Multi-user app: private workspaces, plans and daily extraction limits, admin view, extraction progress, coverage panel, copy to your AI, delete | ✅ Working ([plans](docs/spec/PLANS_AND_PRIVACY.md)); no payment yet |
 | App: pipeline, papers, strategies and evidence, backtests, paper accounts, review-day gate, audit, agent | ✅ Working ([WEB_APP.md](docs/spec/WEB_APP.md); from another PC through an SSH tunnel) |
 | Short selling, futures | ⬜ Not built |
 

@@ -120,7 +120,7 @@ function liveJob(first, onEnd) {
   let job = first;
   const title = h('b'), detail = h('span'), percent = h('span', {class: 'mono'}), clock = h('span', {class: 'faint'});
   const fill = h('i'), warning = h('span', {class: 'faint'});
-  const bar = h('div', {class: 'bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100'}, fill);
+  const bar = h('div', {class: 'job-bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100'}, fill);
   const box = h('div', {class: 'live-job', role: 'status'},
     h('div', {class: 'row between'}, title, percent), bar, detail, h('div', {class: 'row between'}, clock, warning),
     h('span', {class: 'faint'}, 'You can leave this page; the job keeps going. Stopping or restarting the server ends it.'));
