@@ -1,5 +1,6 @@
 # src/quantforge/database/repositories/paper.py
 
+import os
 from uuid import UUID
 from sqlalchemy.orm import Session
 from sqlalchemy import select
@@ -25,8 +26,18 @@ class PaperRepository:
     Session lifecycle (commit/rollback) is managed by the caller via get_session().
     """
 
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, owner: str | None = None) -> None:
         self.session = session
+        # Whose library this works in. The web page starts every command with QUANTFORGE_OWNER set to the
+        # signed-in person; a terminal has none, and then lists see every paper while new ones have no owner.
+        self.owner = owner if owner is not None else (os.environ.get("QUANTFORGE_OWNER") or None)
+
+    def _mine(self, stmt):
+        return stmt.where(PaperRecord.owner == self.owner) if self.owner else stmt
+
+    def _same_library(self, stmt):
+        """Duplicate checks look inside one library only: two people may hold the same paper."""
+        return stmt.where(PaperRecord.owner == self.owner if self.owner else PaperRecord.owner.is_(None))
 
     def create(self, record: PaperRecord) -> PaperRecord:
         """
@@ -45,31 +56,33 @@ class PaperRepository:
                 raise DuplicatePaperError(
                     f"Paper with arXiv ID {record.arxiv_id!r} already exists (id={existing.id})"
                 )
+        if record.owner is None:
+            record.owner = self.owner
         self.session.add(record)
         self.session.flush()  # assigns id without committing
         return record
 
     def get_by_id(self, paper_id: UUID) -> PaperRecord | None:
-        """Fetch a paper by its internal UUID."""
-        return self.session.get(PaperRecord, paper_id)
+        """Fetch a paper by its internal UUID. Another person's paper is not found."""
+        record = self.session.get(PaperRecord, paper_id)
+        if record is not None and self.owner and record.owner != self.owner:
+            return None
+        return record
 
     def get_by_doi(self, doi: str) -> PaperRecord | None:
         """Fetch a paper by DOI. Returns None if not found."""
-        stmt = select(PaperRecord).where(PaperRecord.doi == doi)
+        stmt = self._same_library(select(PaperRecord).where(PaperRecord.doi == doi))
         return self.session.scalar(stmt)
 
     def get_by_arxiv_id(self, arxiv_id: str) -> PaperRecord | None:
         """Fetch a paper by arXiv ID. Returns None if not found."""
-        stmt = select(PaperRecord).where(PaperRecord.arxiv_id == arxiv_id)
+        stmt = self._same_library(select(PaperRecord).where(PaperRecord.arxiv_id == arxiv_id))
         return self.session.scalar(stmt)
 
     def get_by_state(self, state: PaperState) -> list[PaperRecord]:
         """Fetch all papers currently in a given state."""
-        stmt = (
-            select(PaperRecord)
-            .where(PaperRecord.state == state.value)
-            .order_by(PaperRecord.created_at.asc())
-        )
+        stmt = self._mine(select(PaperRecord).where(PaperRecord.state == state.value)
+                          .order_by(PaperRecord.created_at.asc()))
         return list(self.session.scalars(stmt))
 
     def transition_state(
@@ -136,7 +149,7 @@ class PaperRepository:
         """Return a count of papers grouped by state. Useful for status reports."""
         from sqlalchemy import func
         stmt = (
-            select(PaperRecord.state, func.count().label("count"))
+            self._mine(select(PaperRecord.state, func.count().label("count")))
             .group_by(PaperRecord.state)
         )
         rows = self.session.execute(stmt).all()

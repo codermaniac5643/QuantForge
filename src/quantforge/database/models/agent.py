@@ -42,6 +42,7 @@ class AgentAuditRecord(Base):
     outcome: Mapped[str] = mapped_column(String(30), nullable=False)
     result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     approval_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
+    owner: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)   # whose accounts; NULL = the owner account
 
 
 class AgentApprovalRecord(Base):
@@ -63,3 +64,4 @@ class AgentApprovalRecord(Base):
     decided_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    owner: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)

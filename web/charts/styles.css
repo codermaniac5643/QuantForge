@@ -97,3 +97,20 @@ body { display:flex; flex-direction:column; }
 /* sign-in (app chrome, not the chart design) */
 #who { margin-left:10px; color:#555; font-size:11px; }
 #signOutBtn { font:inherit; font-size:11px; padding:2px 8px; margin-left:6px; border:1px solid #767676; background:#efefef; cursor:pointer; border-radius:3px; }
+
+/* Inside the app the navbar shows the user and signs out. */
+.embedded #who, .embedded #signOutBtn { display:none; }
+
+body.plain #toolbar, body.plain #side, body.plain #panel, body.plain #chips, body.plain #header { display:none; }
+body.plain #stage { padding:0; }
+
+/* The watchlist folded away (the toolbar's first button). */
+body.noside #side { display:none; }
+#sideGrip { flex:none; width:7px; margin:0 -3px 0 -4px; position:relative; z-index:6; cursor:col-resize; touch-action:none; }
+#sideGrip::after { content:''; position:absolute; top:0; bottom:0; left:3px; width:2px; background:transparent; }
+#sideGrip:hover::after, #sideGrip:focus-visible::after, body.resizing #sideGrip::after { background:var(--violet, #6D4AFF); }
+#sideGrip:focus-visible { outline:none; }
+body.resizing { cursor:col-resize; user-select:none; }
+body.noside #sideGrip, body.plain #sideGrip { display:none; }
+@media print { #sideGrip { display:none; } }
+body.plain #sideToggle { display:none; }

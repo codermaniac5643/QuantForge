@@ -121,3 +121,21 @@ class StrategyRecord(Base):
             f"variant={self.variant!r} "
             f"status={self.status!r}>"
         )
+
+
+class SpecGapChoiceRecord(Base):
+    """What a person decided about one part the paper did not give: supply a value, use a variant, or skip it."""
+
+    __tablename__ = "spec_gap_choices"
+    __table_args__ = (UniqueConstraint("strategy_id", "pillar", name="uq_spec_gap_choice_strategy_pillar"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    strategy_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("strategy_specifications.id", ondelete="CASCADE"), nullable=False, index=True)
+    pillar: Mapped[str] = mapped_column(String(40), nullable=False)
+    choice: Mapped[str] = mapped_column(String(10), nullable=False)          # supply | variant | skip
+    variant_strategy_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    chosen_by: Mapped[str] = mapped_column(String(255), nullable=False)
+    chosen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)

@@ -21,6 +21,7 @@ class LLMResponse:
     input_tokens: int
     output_tokens: int
     total_tokens: int
+    finish_reason: str | None = None   # "length" means the model ran out of tokens before it finished
 
     @property
     def estimated_cost_usd(self) -> float:

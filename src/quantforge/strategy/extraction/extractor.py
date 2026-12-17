@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from dataclasses import dataclass, field
 
 from quantforge.llm.budget import BudgetManager, BudgetExhaustedError
+from quantforge.strategy.extraction import progress
 from quantforge.llm.provider import LLMRequest, LLMProviderError
 from quantforge.llm.prompts.strategy.extraction import (
     MODIFICATIONS_SYSTEM_PROMPT,
@@ -379,7 +381,13 @@ async def extract_all_groups(
     for pillar in not_found_pillars:
         result.all_pillars[pillar] = _empty_pillar(pillar)
 
-    for group_name, group_pillars in groups.items():
+    took: list[float] = []
+    for n, (group_name, group_pillars) in enumerate(groups.items()):
+        said = f"Working on part {n + 1} of {len(groups)}: {group_name.replace('_', ' ')}"
+        if took:      # tell the person how long a part has been taking, so a slow model call does not look stuck
+            said += f". Earlier parts took about {round(sum(took) / len(took))} s each."
+        progress.report("extracting", n, len(groups), said)
+        started = time.monotonic()
         # Skip pillars already handled (e.g. all were in not_found)
         pillars_to_extract = [
             p for p in group_pillars
@@ -410,6 +418,7 @@ async def extract_all_groups(
                 result.completed_groups.append(group_name)
             else:
                 result.failed_groups.append(group_name)
+            took.append(time.monotonic() - started)
 
         except BudgetExhaustedError:
             # Mark remaining groups as skipped

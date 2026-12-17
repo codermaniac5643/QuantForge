@@ -600,3 +600,17 @@ def test_extension_copies_leave_the_base_pillar():
     ]}]
     assert drop_extension_copies(pillars, mods, sections) == ["copy (repeats mod)"]
     assert [r["rule_id"] for r in pillars["position_sizing"]["rules"]] == ["base", "only_here"]
+
+
+def test_complementary_exit_is_not_a_duplicate_of_the_entry_rule():
+    from quantforge.strategy.extraction.postprocess import dedupe_pillars
+    pillars = {
+        "entry_signal": {"present": True, "rules": [{
+            "rule_id": "entry_1",
+            "description": "A market is held during the next month when its month-end close is above its ten-month simple moving average."}]},
+        "exit": {"present": True, "rules": [{
+            "rule_id": "exit_1",
+            "description": "A market is held in cash during the next month when its month-end close is not above its ten-month simple moving average."}]},
+    }
+    assert dedupe_pillars(pillars) == []
+    assert len(pillars["exit"]["rules"]) == 1

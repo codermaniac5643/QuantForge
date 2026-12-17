@@ -37,6 +37,8 @@ class OpenRouterProvider(LLMProvider):
         return self._model
 
     def _get_client(self) -> httpx.AsyncClient:
+        if not settings.openrouter_api_key:
+            raise LLMProviderError("no OpenRouter key: add one under Settings (or set OPENROUTER_API_KEY)")
         if self._client is None or self._client.is_closed:
             self._client = httpx.AsyncClient(
                 timeout=self._timeout,
@@ -115,6 +117,7 @@ class OpenRouterProvider(LLMProvider):
                 input_tokens=usage.get("prompt_tokens", 0),
                 output_tokens=usage.get("completion_tokens", 0),
                 total_tokens=usage.get("total_tokens", 0),
+                finish_reason=data["choices"][0].get("finish_reason"),
             )
         except (KeyError, IndexError) as e:
             raise LLMProviderError(

@@ -557,3 +557,52 @@ def test_sections_stating_costs_reach_backtesting():
     ]
     boosted = boost_cost_sections(sections, {"backtesting": [1], "exit": [0]})
     assert boosted == {"backtesting": [0, 1], "exit": [0]}
+
+
+def _empty(finish="length", out=1000) -> LLMResponse:
+    return LLMResponse(content="", model="gpt-5.4-mini", input_tokens=3000, output_tokens=out,
+                       total_tokens=3000 + out, finish_reason=finish)
+
+
+@pytest.mark.asyncio
+async def test_an_empty_answer_is_retried_with_more_room_and_then_succeeds():  # done by the budget manager
+    """A thinking model can spend its whole token limit thinking and send nothing."""
+    provider = MagicMock()
+    provider.model = "gpt-5.4-mini"
+    provider.complete = AsyncMock(side_effect=[_empty(), make_llm_response(VALID_ROUTING_RESPONSE)])
+    budget = BudgetManager(provider=provider, max_spend_usd=5.0, warn_at_usd=3.0, enabled=True)
+    result = await route_sections(make_sections(), "An abstract.", budget, max_tokens=1000)
+    assert result.success is True
+    limits = [call.args[0].max_tokens for call in provider.complete.call_args_list]
+    assert limits == [1000, 4000]
+
+
+@pytest.mark.asyncio
+async def test_two_empty_answers_fail_with_a_message_that_says_why():
+    provider = MagicMock()
+    provider.model = "gpt-5.4-mini"
+    provider.complete = AsyncMock(side_effect=[_empty(), _empty(out=4000)])
+    budget = BudgetManager(provider=provider, max_spend_usd=5.0, warn_at_usd=3.0, enabled=True)
+    result = await route_sections(make_sections(), "", budget, max_tokens=1000)
+    assert result.success is False
+    assert "empty answer" in result.error and "finish_reason=length" in result.error and "retry" in result.error
+
+
+@pytest.mark.asyncio
+async def test_any_call_that_gets_an_empty_answer_is_retried_with_more_room_and_both_are_billed():
+    """Not only routing: the extraction groups and the validation go through the same budget manager."""
+    from quantforge.llm.provider import LLMRequest
+
+    provider = MagicMock()
+    provider.model = "gpt-5.4-mini"
+    provider.complete = AsyncMock(side_effect=[_empty(), make_llm_response({"ok": True})])
+    budget = BudgetManager(provider=provider, max_spend_usd=5.0, warn_at_usd=3.0, enabled=True)
+    response = await budget.call(LLMRequest(prompt="p", max_tokens=6000), task="strategy_extraction", paper_id="x")
+    assert json.loads(response.content) == {"ok": True}
+    assert [c.args[0].max_tokens for c in provider.complete.call_args_list] == [6000, 16000]
+    assert len(budget.call_log()) == 2                      # the empty call cost money too
+
+    provider.complete = AsyncMock(return_value=_empty(out=16000))
+    budget = BudgetManager(provider=provider, max_spend_usd=5.0, warn_at_usd=3.0, enabled=True)
+    await budget.call(LLMRequest(prompt="p", max_tokens=16000), task="strategy_extraction", paper_id="y")
+    assert provider.complete.call_count == 1                # already at the cap: no endless retrying

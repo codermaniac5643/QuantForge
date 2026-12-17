@@ -112,3 +112,22 @@ def test_backtesting_prompt_requests_neutral_period_extraction():
         section_contents=[(0, "Methods", "Data from Jan 2000 to Dec 2023.", "clean")],
     )
     assert "neutrally" in prompt or "NEUTRALLY" in prompt
+
+
+def test_complementary_exit_rule_is_asked_for():
+    from quantforge.llm.prompts.strategy.extraction import PILLAR_DEFINITIONS
+    assert "Complementary exits" in PILLAR_DEFINITIONS["exit"]
+    assert "otherwise hold cash" in PILLAR_DEFINITIONS["exit"]
+
+
+def test_rebalancing_frequency_belongs_to_portfolio_only():
+    from quantforge.llm.prompts.strategy.extraction import PILLAR_DEFINITIONS
+    assert "Rebalancing frequency" in PILLAR_DEFINITIONS["portfolio"]
+    assert "Rebalancing frequency" not in PILLAR_DEFINITIONS["asset_selection"]
+    assert "Rebalancing schedule" not in PILLAR_DEFINITIONS["exit"]
+
+
+def test_cost_mechanism_and_no_duplicates_are_asked_for():
+    from quantforge.llm.prompts.strategy.extraction import PILLAR_DEFINITIONS, SYSTEM_PROMPT
+    assert "how they are applied" in PILLAR_DEFINITIONS["backtesting"]
+    assert "Record each rule once" in SYSTEM_PROMPT

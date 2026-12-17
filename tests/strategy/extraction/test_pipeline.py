@@ -339,3 +339,17 @@ async def test_pipeline_filters_short_sections(tmp_path):
 
     audit = result.spec.extraction_audit
     assert 0 in audit.sections_filtered_too_short  # "Short." is below threshold
+
+def test_a_package_with_a_null_abstract_loads_as_empty_text(tmp_path):
+    """A PDF a person uploads has no abstract: metadata.json holds null, and extraction must still start."""
+    import json
+    from types import SimpleNamespace
+
+    from quantforge.llm.prompts.strategy.routing import build_routing_prompt
+    from quantforge.strategy.extraction.pipeline import _load_package
+
+    (tmp_path / "metadata.json").write_text(json.dumps({"title": "Uploaded", "abstract": None}), encoding="utf-8")
+    abstract, _, _ = _load_package(tmp_path)
+    assert abstract == ""
+    assert "ABSTRACT:" in build_routing_prompt(
+        abstract=None, section_titles=[SimpleNamespace(index=0, heading="Intro", content="text")])

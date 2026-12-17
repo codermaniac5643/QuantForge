@@ -51,9 +51,13 @@ class AppCredentials:
         if missing:
             raise AuthError(f"add {', '.join(missing)} to your .env file")
         redirect = urlparse(settings.upstox_redirect_uri)
-        if redirect.scheme != "http" or redirect.hostname not in ("127.0.0.1", "localhost"):
+        local = redirect.scheme == "http" and redirect.hostname in ("127.0.0.1", "localhost")
+        hosted = (redirect.scheme == "https" and redirect.hostname not in (None, "127.0.0.1", "localhost")
+                  and redirect.path == "/prices/callback")
+        if not (local or hosted):
             raise AuthError("UPSTOX_REDIRECT_URI must be a local http address such as "
-                            "http://127.0.0.1:8000/callback (the login runs a small server on your Mac)")
+                            "http://127.0.0.1:8000/callback (the login runs a small server on your Mac), "
+                            "or the https address of the hosted app, https://<host>/prices/callback")
         return cls(settings.upstox_api_key, settings.upstox_api_secret, settings.upstox_redirect_uri)
 
 

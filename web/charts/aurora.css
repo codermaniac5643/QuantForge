@@ -1,0 +1,120 @@
+/* The chart page in the Aurora look of the rest of QuantForge (web/app/), on screen only: rounded
+   controls, the violet accent, the app's fonts. The chart itself stays on white, drawn by app.js
+   exactly as before, and print and export keep the plain styles in styles.css. */
+@media screen {
+  :root {
+    --ink: #1E1B3A; --ink-soft: #4A4766; --ink-faint: #8C88A8;
+    --violet: #6D4AFF; --violet-deep: #5B3FD6; --pink: #D9477E;
+    --line: rgba(91, 63, 214, 0.12); --soft: rgba(91, 63, 214, 0.06); --hover: rgba(109, 74, 255, 0.08); --sel: rgba(109, 74, 255, 0.14);
+    --spring: cubic-bezier(0.3, 1.25, 0.5, 1);
+  }
+  html, body { color: var(--ink); font: 12px/1.4 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; }
+
+  /* toolbar */
+  #toolbar { gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  #toolbar button, #tfs2 button, #sideBar button, #exportDlg button, #signOutBtn, .btnlike {
+    height: 30px; padding: 0 11px; border: 1.5px solid var(--line); border-radius: 9px; background: #fff; color: var(--ink-soft);
+    font: 600 12px 'Plus Jakarta Sans', system-ui, sans-serif; cursor: pointer;
+    transition: border-color .2s, color .2s, background .2s, transform .3s var(--spring); }
+  #toolbar button:hover, #tfs2 button:hover, #sideBar button:hover, #exportDlg button:hover, #signOutBtn:hover { border-color: var(--violet); color: var(--violet-deep); }
+  #toolbar button:active, #tfs2 button:active, #sideBar button:active, #exportDlg button:active { transform: scale(.95); }
+  #tfs2 button { margin-left: 4px; }
+  #starBtn { padding: 0 9px !important; font-size: 15px; } #starBtn.on { color: #E0A000; border-color: rgba(224, 160, 0, .5); }
+
+  /* D / W / M: one segmented control with a white pill on the chosen timeframe */
+  #tfs { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--soft); gap: 2px; }
+  #tfs button { height: 26px; min-width: 32px; margin: 0; padding: 0 9px; border: 0; border-radius: 7px; background: transparent; color: var(--ink-soft); }
+  #tfs button:hover { color: var(--violet-deep); background: transparent; }
+  #tfs button.on { background: #fff; color: var(--violet-deep); border: 0; box-shadow: 0 2px 8px rgba(76, 52, 170, .16); }
+
+  #toolbar input, #toolbar select, #panelbar select, #panelbar input:not([type=checkbox]), #sideBar select, #exportDlg select, #exportDlg input:not([type]):not([type=checkbox]):not([type=radio]), #exportDlg input[type=number] {
+    height: 30px; padding: 0 10px; border: 1.5px solid var(--line); border-radius: 9px; background: #fff; color: var(--ink);
+    font: 12px 'Plus Jakarta Sans', system-ui, sans-serif; transition: border-color .2s, box-shadow .2s; }
+  #toolbar input:focus, #panelbar select:focus, #panelbar input:focus, #sideBar select:focus, #exportDlg input:focus, #exportDlg select:focus {
+    outline: none; border-color: var(--violet); box-shadow: 0 0 0 3px rgba(109, 74, 255, .14); }
+  #toolbar #symbol { width: 240px; padding-left: 30px !important;
+    background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%238C88A8' stroke-width='2'%3E%3Ccircle cx='6' cy='6' r='4.5'/%3E%3Cpath d='M9.5 9.5L13 13' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat 10px center / 13px; }
+  #mkt { font: 600 10px 'JetBrains Mono', ui-monospace, monospace; color: var(--ink-faint); }
+  #status, #build { color: var(--ink-faint); }
+  #tradeCount { color: var(--ink); }
+  #suggest { top: calc(100% + 6px); border: 1px solid var(--line); border-radius: 12px; padding: 4px; box-shadow: 0 16px 40px rgba(40, 25, 110, .18); }
+  #suggest div { border-radius: 8px; padding: 6px 9px; }
+  #suggest div.act, #suggest div:hover { background: var(--hover); }
+  #suggest .head { background: transparent; color: var(--ink-faint); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; font-size: 9px; }
+
+  #chips { padding: 8px 14px; gap: 6px; border-bottom: 1px solid var(--line); background: #FBFAFF; }
+  #chips button { height: 24px; padding: 0 10px; border: 1.5px solid var(--line); border-radius: 999px; font-weight: 600; transition: background .2s, border-color .2s; }
+  #chips button:hover { background: var(--hover); }
+  #chips button.on { background: var(--violet); color: #fff; border-color: var(--violet); }
+  #chips button.open { border-color: var(--violet); }
+  #toast { background: var(--ink); border-radius: 12px; box-shadow: 0 14px 36px rgba(30, 20, 80, .3); }
+
+  /* watchlist */
+  #side { width: 200px; background: #FBFAFF; border-right: 1px solid var(--line); }
+  #sideBar { gap: 4px; padding: 8px; border-bottom: 1px solid var(--line); }
+  #sideBar button { padding: 0 8px; }
+  #listItems { padding: 4px; }
+  #listItems div { padding: 6px 9px; border-bottom: 0; border-radius: 8px; transition: background .15s; }
+  #listItems div:hover { background: var(--hover); }
+  #listItems div.cur { background: var(--sel); color: var(--violet-deep); }
+  #listItems .dot { color: var(--violet); } #listItems .empty { color: var(--ink-faint); }
+
+  #tip { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; box-shadow: 0 10px 26px rgba(40, 25, 110, .14); }
+
+  /* paper trades */
+  #panel { border-top: 1px solid var(--line); height: 240px; }
+  #panel.collapsed { height: 44px; }
+  #panelbar { height: 44px; gap: 8px; padding: 6px 14px; border-bottom: 1px solid var(--line); }
+  #panelbar b { font-size: 13px; }
+  #panelbar label { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-soft); white-space: nowrap; }
+  #panelbar input[type=checkbox], #exportDlg input[type=checkbox], #exportDlg input[type=radio] { accent-color: var(--violet); }
+  #panelToggle { width: 30px; height: 30px; border-radius: 9px; color: var(--ink-soft); transition: background .2s, transform .3s var(--spring); }
+  #panelToggle:hover { background: var(--hover); }
+  #totals, #capital { color: var(--ink-soft); font: 11px 'JetBrains Mono', ui-monospace, monospace; }
+  #tradetable { font-size: 11.5px; }
+  #tradetable th { background: #FBFAFF; color: var(--ink-faint); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+  #tradetable td { padding: 6px 10px; border-bottom: 1px solid rgba(91, 63, 214, .06); font-variant-numeric: tabular-nums; }
+  #tradetable tbody tr:hover { background: var(--hover); } #tradetable tbody tr.sel { background: var(--sel); }
+  #tradeEmpty { color: var(--ink-faint); padding: 22px 16px; text-align: center; }
+  .tag { border: 0; border-radius: 999px; padding: 1px 7px; background: var(--soft); color: var(--ink-soft); font-weight: 600; }
+
+  /* export dialog */
+  #exportOverlay { background: rgba(30, 27, 58, .42); backdrop-filter: blur(4px); }
+  #exportDlg { border: 0; border-radius: 18px; padding: 22px 24px; box-shadow: 0 30px 80px rgba(30, 20, 80, .35); animation: dlg .45s var(--spring) both; }
+  @keyframes dlg { from { opacity: 0; transform: translateY(12px) scale(.96); } }
+  #exportDlg h3 { font-size: 17px; letter-spacing: -.01em; margin-bottom: 12px; }
+  #exportDlg .k { color: var(--ink-faint); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  #exportDlg button.primary { color: #fff; border: 0; background: linear-gradient(90deg, var(--violet), #8A5BFF 55%, var(--pink)); padding: 0 20px;
+    box-shadow: 0 8px 20px rgba(109, 74, 255, .3); }
+  #exportDlg button.primary:hover { color: #fff; }
+  #xList { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
+
+  #sideToggle { width: 30px; padding: 0 !important; display: inline-grid; place-items: center; }
+  #sideToggle.on { color: var(--violet-deep); border-color: rgba(109, 74, 255, .35); background: var(--hover); }
+  body.noside #stage { padding-left: 14px; }
+
+  /* Header: name, price and each figure in its own column across the full width. The cells
+     app.js writes keep their order; on screen they are placed in a grid instead of at fixed spots. */
+  #header { height: auto; display: grid; grid-auto-flow: dense; align-items: baseline; column-gap: 0;
+    grid-template-columns: auto auto auto repeat(4, minmax(0, 1fr)); padding: 12px 4px 10px; }
+  #header .abs { position: static; width: auto !important; white-space: nowrap; }
+  #header .abs:nth-child(1) { grid-area: 1 / 1; font-size: 20px !important; font-weight: 800 !important; letter-spacing: -.01em; padding-right: 28px; }
+  #header .abs:nth-child(2) { grid-area: 2 / 1; color: var(--ink-faint) !important; font-size: 11px !important; }
+  #header .abs:nth-child(11) { grid-area: 1 / 2 / 2 / 4; font: 700 20px 'JetBrains Mono', ui-monospace, monospace !important; padding-right: 28px; }
+  #header .abs:nth-child(12) { grid-area: 2 / 2; font: 700 11.5px 'JetBrains Mono', ui-monospace, monospace !important; padding-right: 10px; }
+  #header .abs:nth-child(13) { grid-area: 2 / 3; font: 700 11.5px 'JetBrains Mono', ui-monospace, monospace !important; padding-right: 28px; }
+  #header .abs:nth-child(3) { grid-area: 1 / 4; } #header .abs:nth-child(4) { grid-area: 2 / 4; }
+  #header .abs:nth-child(5) { grid-area: 1 / 5; } #header .abs:nth-child(6) { grid-area: 2 / 5; }
+  #header .abs:nth-child(7) { grid-area: 1 / 6; } #header .abs:nth-child(8) { grid-area: 2 / 6; }
+  #header .abs:nth-child(9) { grid-area: 1 / 7; } #header .abs:nth-child(10) { grid-area: 2 / 7; }
+  /* figure labels: small caps over the value, a thin line between columns */
+  #header .abs:nth-child(3), #header .abs:nth-child(5), #header .abs:nth-child(7) {
+    color: var(--ink-faint); font-size: 9.5px !important; font-weight: 700 !important; text-transform: uppercase; letter-spacing: .06em; }
+  #header .abs:nth-child(n+3):nth-child(-n+10) { border-left: 1px solid var(--line); padding-left: 16px; text-align: left !important; }
+  #header .abs:nth-child(4), #header .abs:nth-child(6), #header .abs:nth-child(8), #header .abs:nth-child(10) { padding-top: 3px; }
+  #header .abs:nth-child(4), #header .abs:nth-child(6), #header .abs:nth-child(8) { font: 600 13px 'JetBrains Mono', ui-monospace, monospace !important; }
+  #header .abs:nth-child(9), #header .abs:nth-child(10) { font: 700 12px 'JetBrains Mono', ui-monospace, monospace !important; }
+  #header .abs:nth-child(9) { padding-top: 0; }
+
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+}

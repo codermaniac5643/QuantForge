@@ -21,7 +21,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from quantforge.backtesting.data.store import DatasetError
 
-HOST = "127.0.0.1"          # never another address: the page has no login
+HOST = "127.0.0.1"          # on this Mac only; a host sets QUANTFORGE_PUBLIC_HOST (web/production.py) to go public
 
 
 def _http_getter(timeout: float):
@@ -110,6 +110,16 @@ def _tunnel_hint(port: int) -> str:
             "there (needs Remote Login on this Mac; docs/spec/WEB_APP.md)")
 
 
+def _single_sign_on():
+    """(settings, client) for "Continue with single sign-on" when SSO_* are set, else None (password only)."""
+    from quantforge.web import sso
+
+    found = sso.load_sso_settings(Path.cwd())
+    if found:
+        click.echo(f"single sign-on through {found.issuer}")
+    return (found, sso.OidcClient(found)) if found else None
+
+
 @click.command("serve")
 @click.option("--port", default=8765, show_default=True, type=click.IntRange(1024, 65535),
               help="Port on 127.0.0.1 (8000 is left for the Upstox login).")
@@ -124,8 +134,19 @@ def serve_cmd(port: int, no_browser: bool, accounts_dir: Path | None) -> None:
 
     from quantforge.auth.service import AuthError, build_service
 
+    from quantforge.web import production as hosting
+
+    try:
+        hosted = hosting.from_env()
+    except ValueError as error:
+        raise click.ClickException(str(error)) from error
     try:
         auth = build_service(Path.cwd())
+        if not auth.users() and hosted and hosted.admin_user and hosted.admin_password:
+            # The hosted copy has no terminal: its first user comes from two environment variables,
+            # used only while there is no user at all. Remove the password variable afterwards.
+            auth.add_user(hosted.admin_user, hosted.admin_password, admin=True)
+            click.echo(f"created the first user, {hosted.admin_user}; remove QUANTFORGE_ADMIN_PASSWORD from the host's settings")
         if not auth.users():
             click.echo("no web users yet: run `quantforge auth add-user <name>` first, or you cannot sign in")
     except AuthError as error:
@@ -133,7 +154,28 @@ def serve_cmd(port: int, no_browser: bool, accounts_dir: Path | None) -> None:
     except SQLAlchemyError as error:
         raise click.ClickException(f"database error ({type(error).__name__}); "
                                    "is migration 006 applied? run: alembic upgrade head") from error
-    app = create_app(Path.cwd(), accounts_dir=accounts_dir.resolve() if accounts_dir else None, auth=auth)
+    if not (Path.cwd() / "web" / "app" / "index.html").is_file():
+        click.echo("the web app is missing: web/app/index.html was not found (the charts page works without it)")
+    if hosted:
+        from quantforge.web import api as web_api
+        from quantforge.web import scheduler as web_scheduler
+
+        folder = accounts_dir.resolve() if accounts_dir else Path(json.loads(
+            (Path.cwd() / "config" / "backtest.json").read_text(encoding="utf-8"))["paper"]["accounts_dir"]).resolve()
+        backend = web_api.default_backend(Path.cwd(), folder)
+        jobs = web_scheduler.build(Path.cwd(), backend.jobs, backend)
+        app = create_app(Path.cwd(), accounts_dir=folder, auth=auth, backend=backend, production=hosted, scheduler=jobs,
+                         sso=_single_sign_on())
+        jobs.start()
+        click.echo(f"serving https://{hosted.host}/app/ from port {hosted.port}; the morning update and the price feed run by themselves")
+        try:
+            uvicorn.run(app, host="0.0.0.0", port=hosted.port, log_level="warning",
+                        proxy_headers=True, forwarded_allow_ips="*")
+        finally:
+            jobs.stop()
+        return
+    app = create_app(Path.cwd(), accounts_dir=accounts_dir.resolve() if accounts_dir else None, auth=auth,
+                     sso=_single_sign_on())
     url = f"http://{HOST}:{port}/app/"   # sends you to /signin/ first when not signed in
     click.echo(f"serving {url}  (Ctrl+C to stop)")
     click.echo(f"from another computer: {_tunnel_hint(port)}")

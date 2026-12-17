@@ -1,7 +1,12 @@
 # src/quantforge/config/settings.py
 
+from pathlib import Path
+
 from pydantic_settings import BaseSettings
-from pydantic import Field
+from pydantic import Field, field_validator
+
+PROJECT_ENV = Path(__file__).resolve().parents[3] / ".env"
+
 
 class Settings(BaseSettings):
     """
@@ -15,10 +20,16 @@ class Settings(BaseSettings):
         description="PostgreSQL connection string",
     )
 
+    @field_validator("database_url")
+    @classmethod
+    def _driver_name(cls, value: str) -> str:
+        # Hosts (Render, Heroku) hand out "postgres://", which SQLAlchemy 2 no longer accepts.
+        return "postgresql://" + value[len("postgres://"):] if value.startswith("postgres://") else value
+
     # --- LLM ---
-    openrouter_api_key: str = Field(
-        ...,
-        description="OpenRouter API key for LLM access",
+    openrouter_api_key: str | None = Field(
+        default=None,
+        description="OpenRouter API key for LLM access (a person may bring only an OpenAI key)",
     )
 
     openai_api_key: str | None = Field(
@@ -32,6 +43,16 @@ class Settings(BaseSettings):
     upstox_redirect_uri: str | None = Field(
         default=None,
         description="Must equal the redirect URL registered in the Upstox app, e.g. http://127.0.0.1:8000/callback",
+    )
+
+    # --- Single sign-on through the central OAuth/OIDC server (optional: all four, or none) ---
+    sso_issuer: str | None = Field(default=None, description="The central server's address, e.g. http://localhost:3000 "
+                                                              "(must equal its PUBLIC_BASE_URL)")
+    sso_client_id: str | None = Field(default=None, description="client id this app was registered with")
+    sso_client_secret: str | None = Field(default=None, description="client secret (shown once at registration)")
+    sso_redirect_uri: str | None = Field(
+        default=None,
+        description="Must equal the registered redirect URI, e.g. http://127.0.0.1:8765/api/auth/sso/callback",
     )
 
     # --- Research Sources ---
@@ -53,7 +74,9 @@ class Settings(BaseSettings):
     )
 
     model_config = {
-        "env_file": ".env",
+        # The project's own .env first, then one in the folder the command runs from (which wins). A person's private
+        # workspace folder has no .env of its own, and commands run there must still find the database and keys.
+        "env_file": (str(PROJECT_ENV), ".env"),
         "env_file_encoding": "utf-8",
         "case_sensitive": False,
     }

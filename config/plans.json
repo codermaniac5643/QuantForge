@@ -1,0 +1,28 @@
+{
+    "currency": "INR",
+    "yearly_discount_percent": 25,
+    "prices_announced": false,
+    "plans": {
+        "free": {
+            "label": "Free",
+            "monthly_price": 0,
+            "extractions": {"limit": 2, "per": "day"},
+            "agent_chat": false,
+            "live_prices": false
+        },
+        "pro": {
+            "label": "Pro",
+            "monthly_price": 299,
+            "extractions": {"limit": null, "per": "month"},
+            "agent_chat": true,
+            "live_prices": true
+        },
+        "premium": {
+            "label": "Premium",
+            "monthly_price": 599,
+            "extractions": {"limit": null, "per": "month"},
+            "agent_chat": true,
+            "live_prices": true
+        }
+    }
+}

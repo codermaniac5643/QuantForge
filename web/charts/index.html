@@ -5,9 +5,12 @@
 <title>QuantForge charts</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="/signin/fonts.css">
+<link rel="stylesheet" href="aurora.css">
 </head>
 <body>
 <div id="toolbar">
+  <button id="sideToggle" title="Hide or show the watchlist" aria-label="Hide or show the watchlist" aria-expanded="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M6 2.5v11"/></svg></button>
   <button id="prevBtn" title="Previous symbol in the list (↑)">◀</button><button id="nextBtn" title="Next symbol in the list (↓)">▶</button>
   <span id="searchBox"><input id="symbol" placeholder="Search a stock (symbol or name)…" autocomplete="off" spellcheck="false"><span id="mkt">NSE</span><div id="suggest" hidden></div></span>
   <button id="starBtn" title="Add / remove this symbol in the selected watchlist">☆</button>
@@ -22,6 +25,7 @@
   <div id="sideBar"><select id="listSel"></select><button id="listNew" title="New list">+</button><button id="listRename" title="Rename list">✎</button><button id="listDel" title="Delete list">🗑</button></div>
   <div id="listItems"></div>
 </aside>
+<div id="sideGrip" role="separator" aria-orientation="vertical" aria-label="Watchlist width" tabindex="0" title="Drag to resize. Double-click to reset."></div>
 <div id="stage">
   <div id="header"></div>
   <div id="chartwrap">
@@ -32,7 +36,7 @@
   </div>
 </div>
 </div>
-<div id="panel">
+<div id="panel" class="collapsed">
   <div id="panelbar">
     <b>Paper trades</b>
     <select id="fStatus"><option value="">All</option><option value="open">Open</option><option value="closed">Closed</option></select>
@@ -40,7 +44,7 @@
     <select id="fMonth"><option value="">All months</option></select>
     <input id="fText" placeholder="search symbol / account" size="20"><label><input type="checkbox" id="fSymbol"> this symbol only</label>
     <span id="totals"></span><span id="capital"></span>
-    <button id="panelToggle" title="Collapse / expand">▾</button>
+    <button id="panelToggle" title="Show or hide the paper trades">▸</button>
   </div>
   <div id="tradewrap"><table id="tradetable"><thead></thead><tbody></tbody></table><div id="tradeEmpty">No paper trades yet. Arrows and rows appear here after the paper accounts' first fills.</div></div>
 </div>

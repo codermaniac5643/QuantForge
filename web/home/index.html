@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home · QuantForge</title>
+<link rel="stylesheet" href="/signin/fonts.css">
+<link rel="stylesheet" href="/home/home.css">
+<link rel="stylesheet" href="/app/nav.css">
+</head>
+<body>
+<div class="frame">
+  <div class="sheet">
+
+    <!-- top bar -->
+    <header class="bar">
+      <a class="logo" href="/" aria-label="QuantForge home">
+        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#6D4AFF"/><stop offset="1" stop-color="#D9477E"/></linearGradient></defs>
+          <path d="M4 22 L11 14 L17 19 L28 7" stroke="url(#lg)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M21 7 H28 V14" stroke="url(#lg)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        QUANTFORGE
+      </a>
+      <nav class="nav" id="nav" aria-label="Main"></nav>
+      <div class="who">
+        <span class="avatar" id="avatar" aria-hidden="true">·</span>
+        <span class="who-name" id="who">Signed in</span>
+        <button class="ghost" id="signout" type="button">Sign out</button>
+      </div>
+    </header>
+
+    <!-- hero: what QuantForge is, and the money now -->
+    <section class="hero">
+      <div class="hero-text reveal">
+        <span class="pill"><i></i>Simulated money · experiments, not proven</span>
+        <h1><span id="hello">Welcome</span>, <span class="grad" id="hello-name">trader</span></h1>
+        <p class="lede">
+          QuantForge reads trading research papers, pulls out only the rules each paper states,
+          backtests them against four marks, and paper-trades the ones that pass.
+          Nothing trades without your approval.
+        </p>
+        <div class="actions">
+          <a class="go" href="/app/#/papers/import"><span>Import a paper</span></a>
+          <a class="ghost wide" href="/app/#/strategies">See every strategy →</a>
+          <a class="ghost wide" href="/app/#/charts">📈 Open charts →</a>
+        </div>
+      </div>
+
+      <div class="money glass reveal" id="spot">
+        <div class="money-head">
+          <span>Paper accounts, total value</span>
+          <span class="live"><i></i>through <b id="through">—</b></span>
+        </div>
+        <div class="big" id="money" data-format="inr">—</div>
+        <div class="sub" id="money-sub">Loading the accounts…</div>
+        <div class="acct-bars" id="acct-bars" aria-label="Return since start, by account"></div>
+      </div>
+    </section>
+
+    <!-- a new person: nothing yet, so say where to start -->
+    <section class="block first" id="first" hidden>
+      <div class="block-head row">
+        <div><h2>Your workspace is empty</h2><p>Import a paper first. Its rules, backtests and paper accounts will appear here, and only you can see them.</p></div>
+        <a class="ghost wide" href="/app/#/papers/import">Import your first paper →</a>
+      </div>
+    </section>
+
+    <!-- headline figures -->
+    <section class="stats" aria-label="At a glance">
+      <a class="stat reveal" href="/app/#/papers"><span class="ico">📄</span><b data-k="papers">—</b><span>Papers in the library</span></a>
+      <a class="stat reveal" href="/app/#/strategies"><span class="ico">🧪</span><b data-k="strategies">—</b><span>Strategies extracted</span></a>
+      <a class="stat reveal" href="/app/#/backtests"><span class="ico">📈</span><b data-k="runs">—</b><span>Backtest runs</span></a>
+      <a class="stat reveal" href="/app/#/accounts"><span class="ico">💼</span><b data-k="accounts">—</b><span>Paper accounts</span></a>
+      <a class="stat reveal attention" href="/app/#/reviews" id="waiting-stat"><span class="ico">⏳</span><b data-k="waiting">—</b><span>Waiting for you</span></a>
+    </section>
+
+    <!-- how it works: the pipeline -->
+    <section class="block reveal">
+      <div class="block-head">
+        <h2>How a paper becomes a trade</h2>
+        <p>Five steps. Every rule is traced to the page it came from, and each step can stop a strategy.</p>
+      </div>
+      <ol class="flow" id="flow">
+        <li style="--i:0"><a href="/app/#/papers/import">
+          <span class="dot">1</span><h3>Find</h3><p>Import a PDF or an arXiv paper.</p><b class="n" data-step="found">—</b><small>imported</small></a></li>
+        <li style="--i:1"><a href="/app/#/pipeline">
+          <span class="dot">2</span><h3>Read</h3><p>Split into sections and screened for trading rules.</p><b class="n" data-step="read">—</b><small>read</small></a></li>
+        <li style="--i:2"><a href="/app/#/pipeline">
+          <span class="dot">3</span><h3>Extract</h3><p>Only the rules the paper states. Guards flag anything made up.</p><b class="n" data-step="extracted">—</b><small>extracted</small></a></li>
+        <li style="--i:3"><a href="/app/#/backtests">
+          <span class="dot">4</span><h3>Backtest</h3><p>Beat the benchmark on return, Sharpe and return per drawdown, and keep the worst fall within 35%.</p><b class="n" data-step="runs">—</b><small>runs</small></a></li>
+        <li style="--i:4"><a href="/app/#/reviews">
+          <span class="dot">5</span><h3>Paper trade</h3><p>Accounts propose orders on review day. They fill only after you approve.</p><b class="n" data-step="accounts">—</b><small>accounts</small></a></li>
+      </ol>
+    </section>
+
+    <!-- strategies and accounts -->
+    <section class="two">
+      <div class="block reveal">
+        <div class="block-head row">
+          <div><h2>Strategies</h2><p>Ranked by backtest marks passed.</p></div>
+          <a class="more" href="/app/#/strategies">All strategies →</a>
+        </div>
+        <ul class="list" id="strategies"><li class="skeleton"></li><li class="skeleton"></li><li class="skeleton"></li></ul>
+      </div>
+      <div class="block reveal">
+        <div class="block-head row">
+          <div><h2>Paper accounts</h2><p>Simulated money against each benchmark.</p></div>
+          <a class="more" href="/app/#/accounts">All accounts →</a>
+        </div>
+        <ul class="list" id="accounts"><li class="skeleton"></li><li class="skeleton"></li><li class="skeleton"></li></ul>
+      </div>
+    </section>
+
+    <!-- the rules the project keeps -->
+    <section class="block reveal">
+      <div class="block-head">
+        <h2>What QuantForge promises</h2>
+        <p>The rules every part of the project is built around.</p>
+      </div>
+      <div class="promises">
+        <article class="promise" style="--i:0"><span class="ico">🔎</span><h3>Evidence first</h3>
+          <p>A rule, a parameter or a date split is kept only if the paper states it. Gaps stay gaps, and they're flagged.</p></article>
+        <article class="promise" style="--i:1"><span class="ico">🎯</span><h3>Four marks to pass</h3>
+          <p>Return, Sharpe ratio and return per drawdown must beat the benchmark, and the worst fall must stay within 35%.</p></article>
+        <article class="promise" style="--i:2"><span class="ico">✋</span><h3>Nothing trades without you</h3>
+          <p>On review day each account proposes orders. They fill at the next open only after you approve them.</p></article>
+        <article class="promise" style="--i:3"><span class="ico">🤖</span><h3>An agent on a short leash</h3>
+          <p>It reads, explains and asks. It can't place orders, edit rules or approve its own requests, and every action is logged.</p></article>
+      </div>
+    </section>
+
+    <p class="error" id="error" role="alert" hidden></p>
+    <footer class="foot"><i></i>SIMULATED MONEY · no real orders are placed · <span id="foot-date"></span></footer>
+  </div>
+</div>
+<script src="/app/nav.js"></script>
+<script src="/home/home.js"></script>
+</body>
+</html>

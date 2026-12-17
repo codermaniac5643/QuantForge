@@ -6,12 +6,25 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from quantforge.database.models.agent import AgentApprovalRecord, AgentAuditRecord
 
 APPROVAL_STATUSES = ("PENDING", "APPROVED", "REJECTED", "EXPIRED")
+
+
+class Scope:
+    """One person's share of the agent records. `legacy` adds rows with no owner: they belong to the owner account."""
+
+    def __init__(self, name: str, legacy: bool = False) -> None:
+        self.name, self.legacy = name, legacy
+
+    def clause(self, column):
+        return or_(column == self.name, column.is_(None)) if self.legacy else column == self.name
+
+    def holds(self, value: str | None) -> bool:
+        return value == self.name or (self.legacy and value is None)
 
 
 class AgentAuditRepository:
@@ -25,18 +38,23 @@ class AgentAuditRepository:
         self.session.flush()
         return record
 
-    def count_calls(self, start: datetime, end: datetime, role: str, tool: str) -> tuple[int, int]:
+    def count_calls(self, start: datetime, end: datetime, role: str, tool: str,
+                    owner: Scope | None = None) -> tuple[int, int]:
         """(calls by the role, calls of the tool that were not denied) in [start, end)."""
         base = select(func.count()).select_from(AgentAuditRecord).where(
             AgentAuditRecord.event == "call",
             AgentAuditRecord.created_at >= start, AgentAuditRecord.created_at < end)
+        if owner is not None:
+            base = base.where(owner.clause(AgentAuditRecord.owner))
         by_role = self.session.scalar(base.where(AgentAuditRecord.role == role)) or 0
         of_tool = self.session.scalar(base.where(
             AgentAuditRecord.tool == tool, AgentAuditRecord.decision != "deny")) or 0
         return int(by_role), int(of_tool)
 
-    def recent(self, limit: int, tool: str | None = None) -> list[AgentAuditRecord]:
+    def recent(self, limit: int, tool: str | None = None, owner: Scope | None = None) -> list[AgentAuditRecord]:
         query = select(AgentAuditRecord).order_by(AgentAuditRecord.created_at.desc()).limit(limit)
+        if owner is not None:
+            query = query.where(owner.clause(AgentAuditRecord.owner))
         if tool:
             query = query.where(AgentAuditRecord.tool == tool)
         return list(self.session.scalars(query))
@@ -76,9 +94,11 @@ class AgentApprovalRepository:
         self.session.flush()
         return record
 
-    def pending(self) -> list[AgentApprovalRecord]:
+    def pending(self, owner: Scope | None = None) -> list[AgentApprovalRecord]:
         query = (select(AgentApprovalRecord).where(AgentApprovalRecord.status == "PENDING")
                  .order_by(AgentApprovalRecord.requested_at))
+        if owner is not None:
+            query = query.where(owner.clause(AgentApprovalRecord.owner))
         return list(self.session.scalars(query))
 
     @staticmethod

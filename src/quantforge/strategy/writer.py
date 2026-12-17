@@ -231,7 +231,8 @@ class SpecWriter:
         variant: str = "base",
     ) -> None:
         self.session = session
-        self.storage_root = storage_root
+        # Stored paths must not depend on the folder a command ran from: a web page reads them from somewhere else.
+        self.storage_root = Path(storage_root).absolute()
         self.variant = variant
         self._repo = StrategyRepository(session)
 

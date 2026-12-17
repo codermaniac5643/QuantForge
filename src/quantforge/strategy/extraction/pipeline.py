@@ -85,6 +85,7 @@ from quantforge.strategy.extraction.postprocess import (
 )
 from quantforge.strategy.extraction.router import RoutingResult, route_sections
 from quantforge.strategy.extraction.segmenter import merge_short_sections, segment_text
+from quantforge.strategy.extraction import progress
 from quantforge.strategy.extraction.validator import ValidationResult, validate_extraction
 from quantforge.strategy.models.enums import (
     CompletenessClass,
@@ -220,7 +221,7 @@ def _load_package(package_dir: Path) -> tuple[str, str, list[dict]]:
     metadata_path = package_dir / "metadata.json"
     if metadata_path.exists():
         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-        abstract = metadata.get("abstract", "")
+        abstract = metadata.get("abstract") or ""      # an uploaded PDF has none: null, not missing
 
     full_text = ""
     text_path = package_dir / "text.txt"
@@ -723,6 +724,7 @@ async def run_extraction_pipeline(
     result = PipelineResult(paper_id=paper_id)
     paper_id_str = str(paper_id)
 
+    progress.report("reading")
     # --- Load package ---
     abstract, full_text, sections_data = _load_package(package_dir)
 
@@ -833,6 +835,7 @@ async def run_extraction_pipeline(
     sections_by_index = {s.index: s for s in filtered_sections}
 
     # --- Call 1: Section Router ---
+    progress.report("routing")
     logger.info("Paper %s: running Call 1 — Section Router", paper_id_str)
     routing = await route_sections(
         sections=sections,
@@ -869,6 +872,7 @@ async def run_extraction_pipeline(
         )
 
     # --- Call 2: Pillar Extractor ---
+    progress.report("extracting", 0, 1)
     logger.info("Paper %s: running Call 2 — Pillar Extractor", paper_id_str)
     try:
         extraction = await extract_all_groups(
@@ -1019,6 +1023,7 @@ async def run_extraction_pipeline(
         verified_facts.extend(f"{pillar}: {m}" for m in msgs)
 
     # --- Deterministic Guards (before Call 3, no LLM cost) ---
+    progress.report("checking")
     logger.info("Paper %s: running deterministic guards", paper_id_str)
     guard_result = run_deterministic_guards(extraction.all_pillars)
     result.guard_result = guard_result
@@ -1032,6 +1037,7 @@ async def run_extraction_pipeline(
         )
 
     # --- Call 3: Validation ---
+    progress.report("validating")
     logger.info("Paper %s: running Call 3 — Validation", paper_id_str)
     missing_dicts = [
         {

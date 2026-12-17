@@ -1,0 +1,41 @@
+/* The navbar shared by the dashboard (web/home/) and the app (web/app/): the sections, each with a
+   menu of its pages that springs open on hover or tap, and a highlight that slides under the pointer.
+   nav.js builds it. Uses the colour and motion variables each page defines. */
+.bar { position: relative; z-index: 20; }
+.nav { position: relative; display: flex; gap: 0.25rem; margin: 0 auto; padding: 0.3125rem; border-radius: 999px; background: var(--muted); }
+.nav > a, .nav .grp > button { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.4375rem 0.9375rem;
+  border: 0; border-radius: 999px; background: transparent; font-family: inherit; font-weight: 600; font-size: 0.8125rem; color: var(--ink-soft); cursor: pointer;
+  transition: color 0.2s; white-space: nowrap; }
+.nav > a:hover, .nav .grp > button:hover, .nav > a:focus-visible, .nav .grp > button:focus-visible { color: var(--violet-deep); outline: none; }
+.nav > a.on, .nav .grp.on > button { color: var(--violet-deep); background: #fff; box-shadow: 0 0.25rem 0.875rem rgba(76, 52, 170, 0.14); }
+.nav .grp > button::after { content: ''; width: 0.375rem; height: 0.375rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-0.125rem) rotate(45deg); transition: transform 0.3s var(--spring); }
+.nav .grp.open > button::after { transform: translateY(0.0625rem) rotate(-135deg); }
+.nav-glow { position: absolute; top: 0.3125rem; left: 0; height: calc(100% - 0.625rem); width: 0; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.7); opacity: 0; transition: transform 0.45s var(--spring), width 0.45s var(--spring), opacity 0.2s; }
+.grp { position: relative; display: flex; }  /* the button fills the bar height, so its text lines up with the plain links */
+.menu { position: absolute; top: calc(100% + 0.625rem); left: 50%; width: 19rem; padding: 0.5rem; border-radius: 1rem; background: #fff;
+  border: 1px solid var(--line); box-shadow: 0 1.25rem 3rem rgba(40, 25, 110, 0.2); display: grid; gap: 0.125rem;
+  opacity: 0; visibility: hidden; transform: translate(-50%, -0.375rem) scale(0.97); transform-origin: top center;
+  transition: opacity 0.18s, transform 0.35s var(--spring), visibility 0s 0.2s; }
+.grp.open .menu { opacity: 1; visibility: visible; transform: translate(-50%, 0) scale(1); transition: opacity 0.18s, transform 0.35s var(--spring); }
+.menu a { display: grid; gap: 0.0625rem; padding: 0.625rem 0.75rem; border-radius: 0.6875rem; transition: background 0.15s; }
+.menu a:hover, .menu a:focus-visible { background: var(--muted); outline: none; }
+.menu a b { font-size: 0.8125rem; }
+.menu a span { font-size: 0.75rem; color: var(--ink-faint); }
+.menu a.on b { color: var(--violet-deep); }
+
+@media (max-width: 1180px) {
+  .nav > a, .nav .grp > button { padding: 0.4375rem 0.6875rem; }
+}
+@media (max-width: 860px) {
+  .nav { order: 3; width: 100%; margin: 0; overflow-x: auto; }
+  .nav, .nav .grp { position: static; } .nav-glow { display: none; }
+  .nav .menu { position: absolute; top: calc(100% + 0.375rem); left: 0; right: 0; width: auto; transform: translateY(-0.375rem); }
+  .grp.open .menu { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu, .nav-glow, .nav .grp > button::after { transition: none !important; }
+}
+.nav .grp.locked > button::before, .menu a.locked b::after { content: '🔒'; font-size: 0.6875rem; }
+.menu a.locked b::after { margin-left: 0.375rem; }

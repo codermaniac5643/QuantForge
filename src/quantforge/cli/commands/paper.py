@@ -27,6 +27,9 @@ def _config_path() -> Path:
 
 
 def _accounts_dir() -> Path:
+    chosen = click.get_current_context().meta.get("accounts_dir")
+    if chosen:
+        return Path(chosen)
     return Path(json.loads(_config_path().read_text(encoding="utf-8"))["paper"]["accounts_dir"])
 
 
@@ -87,8 +90,12 @@ def _show(account: paper.PaperAccount, ledger: dict) -> None:
 
 
 @click.group("paper")
-def paper_group() -> None:
+@click.option("--accounts-dir", type=click.Path(file_okay=False),
+              help="Use another folder of accounts, e.g. paper_accounts/_replays for rehearsal ledgers.")
+@click.pass_context
+def paper_group(ctx: click.Context, accounts_dir: str | None) -> None:
     """Paper trading accounts: simulated money only."""
+    ctx.meta["accounts_dir"] = accounts_dir
 
 
 @paper_group.command("open")

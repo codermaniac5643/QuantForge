@@ -6,6 +6,9 @@
 const LW = LightweightCharts;
 const $ = (id) => document.getElementById(id);
 
+const PLAIN = new URLSearchParams(location.search).get("plain") === "1";   // ?plain=1: only the chart
+// ?ind=ma,bench,rs picks the indicators drawn (all when absent); the app's overview card sets it
+const IND = new Set((new URLSearchParams(location.search).get("ind") ?? "ma,bench,rs").split(",").filter(Boolean));
 let D = null;            // design
 let chart = null, S = {}; // chart + series
 let P = null;            // current payload
@@ -218,15 +221,15 @@ function setData() {
   const up = (i) => P.open[i] < P.close[i];
   S.bars.setData(P.time.map((t, i) => ({ time: t, open: P.open[i], high: P.high[i], low: P.low[i], close: P.close[i],
     color: up(i) ? D.colors.up : D.colors.down })));
-  D.movingAverages.forEach((m, k) => S.ma[k].setData(series(P.ma[m.kind + m.period])));
+  D.movingAverages.forEach((m, k) => S.ma[k].setData(!IND.has("ma") ? [] : series(P.ma[m.kind + m.period])));
   COLOR_BY_IDX = P.time.map((t, i) => (up(i) ? D.colors.up : D.colors.down));
   S.vol.setData(P.time.map((t, i) => ({ time: t, volume: P.volume[i], color: up(i) ? D.colors.up : D.colors.down })));
   S.volAvg.setData(series(P.volAvg));
   S.priceTag.setData([{ time: P.time[n0 - 1], value: P.close[n0 - 1] }]);
   S.volTag.setData([{ time: P.time[n0 - 1], value: P.volAvg[n0 - 1] }]);
   const b = P.benchmark;
-  S.bench.setData(b ? series(b.smooth) : []);
-  S.rs.setData(b ? series(b.rs) : []);
+  S.bench.setData(b && IND.has("bench") ? series(b.smooth) : []);
+  S.rs.setData(b && IND.has("rs") ? series(b.rs) : []);
   const n = P.time.length;
   chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 520), to: n + 3 });
   placeMarkers();
@@ -235,16 +238,16 @@ function setData() {
 }
 
 function buildLegend(a, b) {
-  const items = D.movingAverages.map((m) => `<span><i style="border-color:${m.color}"></i>${m.kind} ${m.period}</span>`);
+  const items = IND.has("ma") ? D.movingAverages.map((m) => `<span><i style="border-color:${m.color}"></i>${m.kind} ${m.period}</span>`) : [];
   const bm = P.benchmark;
-  if (bm) {
+  if (bm && IND.has("bench")) {
     const raw = bm.raw.slice(a, b + 1).filter((v) => v !== null);
     if (raw.length) {
       const b0 = raw[0], b1 = raw[raw.length - 1], pct = (b1 / b0 - 1) * 100;
       items.push(`<span><i style="border-color:${D.colors.benchmark}"></i>${bm.name} ${priceText(b0)} → ${priceText(b1)} (${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%)</span>`);
     }
-    items.push(`<span><i style="border-color:${D.colors.rs}"></i>Relative Strength</span>`);
   }
+  if (bm && IND.has("rs")) items.push(`<span><i style="border-color:${D.colors.rs}"></i>Relative Strength</span>`);
   $("legend").innerHTML = items.join("");
 }
 
@@ -320,7 +323,7 @@ async function send(path, opts = {}) {
 }
 async function signOut() {
   await send("/api/auth/logout", { method: "POST" }).catch(() => {});
-  location.href = "/signin/";
+  location.href = "/welcome/";
 }
 async function api(path) {
   const r = await send(path);
@@ -513,13 +516,55 @@ function initWatchlists() {
   loadWatchlists();
 }
 
+// The watchlist's right edge drags (or moves with the arrow keys); the width is remembered.
+function initSideGrip() {
+  const side = $("side"), grip = $("sideGrip");
+  const setWidth = (w) => {
+    const px = Math.round(Math.max(150, Math.min(w, 440, window.innerWidth * 0.5)));
+    side.style.width = px + "px";
+    grip.setAttribute("aria-valuenow", String(px));
+    localStorage.setItem("chart.sideWidth", String(px));
+  };
+  const reset = () => { side.style.width = ""; grip.removeAttribute("aria-valuenow"); localStorage.removeItem("chart.sideWidth"); };
+  const saved = Number(localStorage.getItem("chart.sideWidth"));
+  if (saved) setWidth(saved);
+  grip.onpointerdown = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    const start = e.clientX, from = side.offsetWidth;
+    document.body.classList.add("resizing");
+    grip.onpointermove = (m) => setWidth(from + m.clientX - start);
+    grip.onlostpointercapture = () => { grip.onpointermove = null; document.body.classList.remove("resizing"); };
+  };
+  grip.ondblclick = reset;
+  grip.onkeydown = (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    e.stopPropagation();
+    setWidth(side.offsetWidth + (e.key === "ArrowRight" ? 16 : -16));
+  };
+}
+
 async function init() {
   Object.assign(state, JSON.parse(localStorage.getItem("chart.state") || "{}"));
   const q = new URLSearchParams(location.search);
   if (q.get("symbol")) state.symbol = q.get("symbol").toUpperCase();
   if (q.get("tf")) state.tf = q.get("tf").toUpperCase();
   state.market = "stocks";
+  if (q.get("plain")) document.body.classList.add("plain");   // ?plain=1: only the chart, for a small card
+  if (window.top !== window) document.body.classList.add("embedded");   // inside the app at /app/#/charts
   $("signOutBtn").onclick = signOut;
+  // The watchlist can be folded away to give the chart the whole width; the choice is remembered.
+  const showSide = (on) => {
+    document.body.classList.toggle("noside", !on);
+    $("sideToggle").setAttribute("aria-expanded", String(on));
+    $("sideToggle").classList.toggle("on", on);
+    localStorage.setItem("chart.side", on ? "1" : "0");
+  };
+  showSide(localStorage.getItem("chart.side") !== "0");
+  $("sideToggle").onclick = () => showSide(document.body.classList.contains("noside"));
+  initSideGrip();
   api("/api/auth/me").then((u) => ($("who").textContent = u.username)).catch(() => {});
   try {
     const v = await api("/api/charts/version");
@@ -770,10 +815,12 @@ function initTrades() {
   ["fStatus", "fMonth", "fSymbol"].forEach((id) => ($(id).onchange = renderTrades));
   $("fAccount").onchange = () => { renderTrades(); placeMarkers(); };
   $("fText").oninput = renderTrades;
-  $("panelToggle").onclick = () => { $("panel").classList.toggle("collapsed"); $("panelToggle").textContent = $("panel").classList.contains("collapsed") ? "▸" : "▾"; };
+  // The trades panel starts closed, so the chart has the height; a trade link opens it.
+  const showPanel = (on) => { $("panel").classList.toggle("collapsed", !on); $("panelToggle").textContent = on ? "▾" : "▸"; };
+  $("panelToggle").onclick = () => showPanel($("panel").classList.contains("collapsed"));
   Promise.all([INIT, loadTrades()]).then(() => {
     const id = new URLSearchParams(location.search).get("trade");   // deep link: ?trade=<id>
-    if (id) selectTrade(id);
+    if (id) { showPanel(true); selectTrade(id); }
   }).catch((e) => toast("Could not load the chart page: " + (e.message || e), 12000));
 }
 initTrades();

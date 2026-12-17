@@ -1,60 +1,63 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>QuantForge</title>
-<link rel="icon" href="data:,">
-<link rel="stylesheet" href="fonts/fonts.css">
-<link rel="stylesheet" href="app.css">
-<script type="module" src="js/main.js"></script>
+<link rel="stylesheet" href="/signin/fonts.css">
+<link rel="stylesheet" href="/app/app.css">
+<link rel="stylesheet" href="/app/nav.css">
 </head>
 <body>
-<header class="top">
-  <a class="logo" href="#/"><span class="ring"></span>QUANTFORGE</a>
-  <nav class="sections" id="sections">
-    <a href="#/" data-section="pipeline">Pipeline</a>
-    <a href="#/papers" data-section="papers">Papers</a>
-    <a href="#/strategies" data-section="strategies">Strategies</a>
-    <a href="#/backtests" data-section="backtests">Backtests</a>
-    <a href="#/accounts" data-section="accounts">Paper trading</a>
-    <a href="#/reviews" data-section="reviews">Review day <span class="count" id="reviewCount" hidden></span></a>
-    <a href="#/audit" data-section="audit">Audit log</a>
-    <a href="#/system" data-section="system">System</a>
-    <a href="/charts/" target="_blank" rel="noopener">Charts ↗</a>
-  </nav>
-  <span class="simulated"><span class="dot warn"></span>SIMULATED MONEY</span>
-  <span class="feed" id="feed"><span class="dot"></span>feed …</span>
-  <span class="who" id="who"></span>
-  <button class="btn ghost small" id="signOut" type="button">Sign out</button>
-</header>
-<div class="body">
-  <nav class="explorer" id="explorer" aria-label="Explorer"></nav>
-  <div class="split" id="splitLeft" role="separator" aria-orientation="vertical" title="Drag to resize · double-click to reset"></div>
-  <main class="main">
-    <div class="tabs" id="tabs"></div>
-    <div class="page" id="page"></div>
-    <div class="split h" id="splitDock" role="separator" aria-orientation="horizontal" title="Drag to resize · double-click to reset"></div>
-    <section class="dock" id="dock">
-      <div class="dock-tabs" id="dockTabs">
-        <button type="button" data-dock="audit" class="on">Audit log</button>
-        <button type="button" data-dock="console">Console</button>
-        <button type="button" data-dock="trades">Trades</button>
-        <button type="button" class="dock-toggle" id="dockToggle" title="Hide or show">▾</button>
+<div class="frame" id="frame">
+  <div class="sheet">
+    <header class="bar">
+      <a class="logo" href="/" aria-label="QuantForge home">
+        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#6D4AFF"/><stop offset="1" stop-color="#D9477E"/></linearGradient></defs>
+          <path d="M4 22 L11 14 L17 19 L28 7" stroke="url(#lg)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M21 7 H28 V14" stroke="url(#lg)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        QUANTFORGE
+      </a>
+      <nav class="nav" id="nav" aria-label="Main"></nav>
+      <div class="end">
+        <span class="live" id="live" title="Live prices"><i></i><span>Live prices off</span></span>
+        <div class="me" id="me">
+          <button type="button" aria-haspopup="true" aria-expanded="false">
+            <span class="avatar" id="avatar" aria-hidden="true">·</span>
+            <span class="me-name" id="me-name">Account</span>
+          </button>
+          <div class="menu" role="menu">
+            <a href="#/plans" role="menuitem"><b>Your plan: <i class="plan-name" id="me-plan">…</i></b><span>What you have used and the plans</span></a>
+            <a href="#/keys" role="menuitem"><b>API keys</b><span>Optional: run extractions on your own account</span></a>
+            <a href="#/system" role="menuitem"><b>System</b><span>Data freshness, the price feed and the calendar</span></a>
+            <a href="#/legal" role="menuitem"><b>Legal</b><span>Privacy, terms and notices</span></a>
+            <button type="button" id="signout" role="menuitem">Sign out</button>
+          </div>
+        </div>
       </div>
-      <div class="dock-body" id="dockBody"></div>
-    </section>
-  </main>
-  <div class="split" id="splitRight" role="separator" aria-orientation="vertical" title="Drag to resize · double-click to reset"></div>
-  <aside class="agent" id="agent">
-    <div class="agent-head"><span>AGENT</span><span>reads only · cannot trade</span></div>
-    <div class="agent-body" id="agentBody"></div>
-    <form class="agent-ask" id="askForm">
-      <label>ASK THE AGENT <span class="muted" id="spend"></span>
-        <input id="askInput" type="text" maxlength="4000" placeholder="Is anything waiting for me?" autocomplete="off">
-      </label>
-    </form>
-  </aside>
+    </header>
+
+    <main id="view" tabindex="-1"></main>
+
+    <footer class="foot">
+      <span class="sim"><i></i>SIMULATED MONEY · NO REAL ORDERS ARE PLACED</span>
+      <p id="disclaimer"></p>
+      <nav id="legal-links" aria-label="Legal"></nav>
+    </footer>
+  </div>
 </div>
+<script src="/app/nav.js"></script>
+<script src="/app/core.js"></script>
+<script src="/app/legal.js"></script>
+<script src="/app/plans.js"></script>
+<script src="/app/research.js"></script>
+<script src="/app/gaps.js"></script>
+<script src="/app/strategies.js"></script>
+<script src="/app/trading.js"></script>
+<script src="/app/agent.js"></script>
+<script src="/app/admin.js"></script>
+<script src="/app/main.js"></script>
 </body>
 </html>

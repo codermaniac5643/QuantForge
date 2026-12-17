@@ -1,7 +1,7 @@
 # Web sign-in (JWT)
 
 **Document:** `docs/spec/WEB_AUTH.md`
-**Updated:** 2026-12-10
+**Updated:** 2026-12-12
 **Code:**
 - `src/quantforge/auth/service.py` (rules)
 - `src/quantforge/web/auth.py` (web checks)
@@ -18,7 +18,17 @@ quantforge auth add-user <name>      # asks for the password twice (at least 12 
 quantforge serve                     # http://127.0.0.1:8765/ sends you to /signin/, then the app at /app/
 ```
 
-There is no sign-up page. Users are made only from the command line, and passwords are only ever typed at a hidden prompt, never passed as arguments, so they never land in the shell history.
+Users are made from the command line, where passwords are only ever typed at a hidden prompt (never passed as arguments, so they never land in the shell history), or on the sign-up side of the sign-in page.
+
+## Sign-up (added 2026-12-12)
+
+- **On or off:** `allow_signup` in `config/auth.json`. It is on in this checkout. When the setting is missing it is off, and `POST /api/auth/signup` answers 403.
+- **Same rules as the command line:** 3-64 characters of `a-z 0-9 . _ -`, a password of at least `min_password_length`, not the username, and no taken names (409).
+- **Capped:** at most `signups_per_hour` new web accounts an hour (20 here, my pick; change it in the config). Past that the answer is 429.
+- **Same request checks as sign-in:** JSON only, no other site's Origin, at most 10 kB.
+- **Then signed in:** a successful sign-up sets the same cookies as sign-in.
+- **Logged:** each one is a `user_added` event with the detail `web sign-up`.
+- **No email:** accounts have no email column, so the form asks only for a username and the password twice.
 
 ## Decisions (owner, 2026-12-10)
 
@@ -71,15 +81,17 @@ There is no sign-up page. Users are made only from the command line, and passwor
 
 | Route | Access |
 |---|---|
-| `GET /signin/` | Public: the sign-in page |
+| `GET /signin/` | Public: the sign-in and sign-up page (`web/signin/`, with its own script and fonts, since inline scripts are refused) |
 | `POST /api/auth/login` | Public: `{username, password}`; sets the cookies |
+| `POST /api/auth/signup` | Public, refused unless `allow_signup`: `{username, password}`; makes the user and sets the cookies |
+| `GET /api/auth/options` | Public: `{signup, min_password_length}`, which the page reads |
 | `POST /api/auth/logout` | Signed in, with CSRF; ends the session and clears the cookies |
 | `GET /api/auth/me` | Signed in: `{username, expires_at}` |
 | Everything else | Signed in. APIs answer 401; pages redirect to `/signin/?next=<page>`, and `next` may only be a path on this server |
 
 ## Tests
 
-`tests/auth/test_auth.py` (31 tests) covers:
+`tests/auth/test_auth.py` (36 tests) covers:
 - hashing, username and password rules
 - the lockout, using a clock the test moves
 - each way a session ends
@@ -87,6 +99,7 @@ There is no sign-up page. Users are made only from the command line, and passwor
 - the append-only trigger and the secret file's permissions
 - the host check, cookie flags, CSRF, Bearer tokens, a copied cookie after sign-out, and redirect safety
 - the CLI with a hidden prompt
+- sign-up: off by default, the command-line rules, cookies and the event, the hourly cap, and the page loading its own script and fonts
 
 **Browser check (2026-12-10),** run against the test database:
 - opening the chart page → sign-in → back to the same chart
@@ -94,3 +107,24 @@ There is no sign-up page. Users are made only from the command line, and passwor
 - the session cookie is not readable by JavaScript
 - a save with the CSRF token → 200; without it → 403
 - sign-out → back to sign-in, and the API then answers 401
+
+
+## Single sign-on through the central OAuth server (added 2026-12-16)
+
+QuantForge can also sign people in through the separate **oauth-sso-server** project (password, Google or GitHub, with its own two-step verification). QuantForge is then an OpenID Connect *client*: it never sees those passwords.
+
+**Code:** `src/quantforge/web/sso.py` (the two routes and the OIDC client), `AuthService.sign_in_sso / link_sso` (`auth/service.py`), `WebIdentityRecord` + migration `012_web_identities.py`, "GitHub" and "Google" buttons on the sign-in page (they call `/api/auth/sso/start?provider=github|google`; the central server skips its own login page and goes straight to that provider, and with no provider named it shows its login page as before). Tests: `tests/auth/test_sso.py` (a fake central server, no network).
+
+**Turning it on:** register QuantForge on the central server (client with redirect URI `http://127.0.0.1:8765/api/auth/sso/callback`, scopes `openid profile email`), put `SSO_ISSUER`, `SSO_CLIENT_ID`, `SSO_CLIENT_SECRET`, `SSO_REDIRECT_URI` in `.env`, run `alembic upgrade head`, restart `quantforge serve` (it prints "single sign-on through ..."). With any of the four missing the feature is off and nothing changes.
+
+**Flow:** `/api/auth/sso/start` makes `state`, `nonce` and a PKCE verifier, keeps them in a signed 10-minute cookie (`qf_sso`, SameSite=Lax because the person returns by a redirect from another site) and redirects to the central `/oauth/authorize`. `/api/auth/sso/callback` checks the state, swaps the code for tokens (client secret + PKCE verifier), verifies the `id_token` (RS256 signature from the server's published keys, issuer, audience, expiry, nonce), and only then opens a normal QuantForge session (same cookies, same 12 hours).
+
+**Who is who:** an identity is `(issuer, sub)` in `web_identities`. First visit creates a local account (username from the email, an unusable random password, not admin). It is **never** matched to an existing account by email: local emails are unverified, so that would let someone who registered here first with your address take over your sign-in (a 409 "account" error tells the person to sign in with the password and link instead). **Linking:** signed in, open `/api/auth/sso/start?link=1`; that attaches the central account to your current user. Do this once for the owner account so its existing data stays with it.
+
+**Rules kept:** sign-up must be on (`allow_signup`) for new accounts, they count towards `signups_per_hour`, disabled users are refused, the audit log records `sso_login`, `sso_linked` and `user_added` (detail `single sign-on sign-up`).
+
+**Limits:** signing out of QuantForge does not sign out of the central server (the next "single sign-on" click signs straight back in); there is no unlink yet; the first-time email comes from the central server and is shown as given.
+
+**Choosing the account (added 2026-12-16):** `/api/auth/sso/start` sends `prompt=select_account` by default, so someone already signed in at the central server is asked "Continue as <email> / Use a different account" instead of being passed straight through. `?prompt=login` asks for credentials again. Needs a central server that supports `prompt` (restart it after updating).
+
+**Landing after sign-in (fixed 2026-12-16):** the callback does not answer with a 303 redirect but with a small page (meta refresh) that sets the session cookies and then navigates to the target. The session cookie is SameSite=Strict, and a browser withholds a Strict cookie from the request that ends a redirect chain which began on another site (QuantForge -> central server -> Google/GitHub -> back), so after a successful Google/GitHub sign-in the very next request had no session and bounced to the sign-in page. A self-navigating page is a fresh same-site navigation, so the cookie is sent. Test: `test_a_finished_sign_in_is_a_page_not_a_redirect`.

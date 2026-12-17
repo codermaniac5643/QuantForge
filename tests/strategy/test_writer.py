@@ -450,3 +450,15 @@ def _make_pipeline_result(
     result.success = success
     result.is_partial = is_partial
     return result
+
+
+def test_stored_paths_are_absolute_even_when_the_library_root_is_relative(tmp_path, monkeypatch):
+    """A person's extraction runs in their own folder and the web page reads the spec from elsewhere."""
+    from pathlib import Path
+
+    from quantforge.strategy.variant_service import VariantService
+    from quantforge.strategy.writer import SpecWriter
+
+    monkeypatch.chdir(tmp_path)
+    assert SpecWriter(session=None, storage_root=Path("research_library")).storage_root == tmp_path / "research_library"
+    assert VariantService(None, Path("research_library")).storage_root == tmp_path / "research_library"

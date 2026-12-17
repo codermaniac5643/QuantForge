@@ -61,6 +61,14 @@ def test_the_redirect_must_be_a_local_http_address(uri):
         auth.AppCredentials.from_settings(settings(upstox_redirect_uri=uri))
 
 
+def test_the_hosted_app_may_use_its_own_https_callback_and_nothing_else():
+    ok = auth.AppCredentials.from_settings(settings(upstox_redirect_uri="https://quantforge.onrender.com/prices/callback"))
+    assert ok.redirect_uri.endswith("/prices/callback")
+    for uri in ("https://quantforge.onrender.com/other", "http://quantforge.onrender.com/prices/callback"):
+        with pytest.raises(auth.AuthError):
+            auth.AppCredentials.from_settings(settings(upstox_redirect_uri=uri))
+
+
 def test_the_login_link_carries_the_client_the_redirect_and_the_state():
     url = auth.login_url(CONFIG.upstox, CREDS, "abc_DEF-1")
     assert url.startswith(CONFIG.upstox.login_url + "?response_type=code")
@@ -338,6 +346,14 @@ def test_the_next_start_skips_the_weekend_and_holidays():
     assert clock_at(friday_evening).next_start() == datetime(2026, 12, 14, 9, 0, tzinfo=IST)
     assert clock_at(friday_evening, holidays={date(2026, 12, 14)}).next_start() == datetime(2026, 12, 15, 9, 0, tzinfo=IST)
     assert clock_at(datetime(2026, 12, 9, 8, 0, tzinfo=IST)).seconds_to_next_start() == 3600
+
+
+def test_no_session_is_left_after_the_close_or_on_a_weekend_or_holiday():
+    assert not clock_at(datetime(2026, 12, 9, 8, 0, tzinfo=IST)).finished_for_today()      # before the open
+    assert not clock_at(datetime(2026, 12, 9, 15, 30, tzinfo=IST)).finished_for_today()    # at the close
+    assert clock_at(datetime(2026, 12, 9, 15, 31, tzinfo=IST)).finished_for_today()
+    assert clock_at(datetime(2026, 12, 12, 10, 0, tzinfo=IST)).finished_for_today()        # Saturday
+    assert clock_at(datetime(2026, 12, 9, 10, 0, tzinfo=IST), holidays={date(2026, 12, 9)}).finished_for_today()
 
 
 # ── what to subscribe ───────────────────────────────────────────────────────

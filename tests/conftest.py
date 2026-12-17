@@ -10,6 +10,7 @@ from quantforge.database.models import agent  # noqa: F401 — registers the aud
 from quantforge.database.models import prices  # noqa: F401 — registers the live price table with Base
 from quantforge.database.models import auth  # noqa: F401 — registers the web sign-in tables with Base
 from quantforge.database.models import strategy  # noqa: F401 — registers the strategy spec table (the Papers page)
+from quantforge.database.models import backtest  # noqa: F401 — registers the backtest run table (deleting a spec checks it)
 
 
 TEST_DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/quantforge_test"
@@ -83,3 +84,10 @@ def sign_in(client) -> None:
     response = client.post("/api/auth/login", json={"username": TEST_USER, "password": TEST_PASSWORD})
     assert response.status_code == 200, response.text
     client.headers["X-CSRF-Token"] = client.cookies.get("qf_csrf")
+
+
+@pytest.fixture(autouse=True)
+def _the_test_user_owns_the_project_folder(monkeypatch):
+    """Tests sign in as TEST_USER against a test database; without this the web app would look the owner up in
+    the real database and make per-person folders inside the project."""
+    monkeypatch.setenv("QUANTFORGE_WORKSPACE_OWNER", "tester")
