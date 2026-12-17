@@ -67,6 +67,23 @@ def _run_one_paper(
     from quantforge.strategy.extraction.pipeline import run_extraction_pipeline
     from quantforge.strategy.writer import ProvenanceCheckError, SpecWriter
 
+    import os
+
+    from quantforge.strategy.extraction import progress
+
+    if os.environ.get("QUANTFORGE_TIMINGS") == "1":       # one line per model call: which one is slow
+        import logging
+        import sys
+
+        handler = logging.StreamHandler(sys.stderr)
+        handler.setFormatter(logging.Formatter("%(message)s"))
+        timing = logging.getLogger("quantforge.llm.budget")
+        timing.setLevel(logging.INFO)
+        timing.addHandler(handler)
+        timing.propagate = False
+    if os.environ.get("QUANTFORGE_PROGRESS") == "1":      # set by the web app so its screen can show a loading bar
+        progress.set_sink(progress.stdout_sink)
+
     budget = _make_budget_manager(config_dir)
     cfg = _make_extraction_config(config_dir)
 
@@ -92,6 +109,8 @@ def _run_one_paper(
             "error": str(exc),
         }
 
+    if pipeline_result.success or pipeline_result.is_partial:
+        progress.report("saving")
     with get_session() as session:
         writer = SpecWriter(session=session, storage_root=library_root)
         try:
@@ -224,11 +243,13 @@ def extract_single_cmd(
         library_root=library_root,
     )
 
+    outcome = summary.get("outcome", "unknown")
     if output_json:
         print_json(summary)
+        if outcome not in ("success", "partial"):
+            sys.exit(1)          # a failed extraction must not look like a finished one to whatever ran it
         return
 
-    outcome = summary.get("outcome", "unknown")
     icon = {"success": "✅", "partial": "⚡", "budget_exhausted": "💰"}.get(
         outcome, "❌"
     )

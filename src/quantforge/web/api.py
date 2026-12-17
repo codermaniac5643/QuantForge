@@ -817,6 +817,10 @@ def install(app: FastAPI, base: Backend) -> None:
 
         def tidy(job) -> None:
             target.unlink(missing_ok=True)
+            # Remember which paper this made, so the Jobs page can offer the next step (open the paper).
+            found = re.search(r'"paper_id":\s*"([0-9a-f-]{36})"', job.output or "")
+            if job.state == "done" and found:
+                job.subject = found[1]
         return _submit(b.current(), "upload_pdf", f"PDF: {title.strip()[:80]}", _user(request), args, then=tidy).public()
 
     @app.post("/api/papers/{paper_id}/acquire")
@@ -961,6 +965,115 @@ def install(app: FastAPI, base: Backend) -> None:
                 raise HTTPException(409 if "approve the spec" in str(error) else 400, str(error)) from None
             db.commit()
             return _coverage(db, ident, summary.spec)
+
+    # Deleting a spec or a paper ───────────────────────────────────────────
+
+    def _inside(path: str | None) -> Path | None:
+        """A stored file path, only when it is inside this person's own folder (never delete anything elsewhere)."""
+        if not path:
+            return None
+        target = Path(path).absolute()
+        try:
+            target.relative_to(b.root.absolute())
+        except ValueError:
+            return None
+        return target
+
+    def _in_use(db: Session, spec_ids: list[uuid.UUID]) -> str | None:
+        """Why these specs cannot go: a backtest run or a contract built from them. None when they are free."""
+        from quantforge.database.models.backtest import BacktestRunRecord
+
+        if db.scalar(select(BacktestRunRecord.id).where(BacktestRunRecord.strategy_id.in_(spec_ids)).limit(1)):
+            return "a backtest was run from it; delete that backtest first"
+        wanted = {str(i) for i in spec_ids}
+        for contract in (b.root / "backtest_contracts").glob("*.json"):
+            try:
+                text = contract.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            if any(i in text for i in wanted):
+                return f"the contract {contract.stem} was built from it; remove the contract first"
+        return None
+
+    def _variants_of(db: Session, base) -> list:
+        """Variants made from this base spec: they mean nothing without it, so they go with it."""
+        from quantforge.strategy.variant_service import VariantError, VariantService
+
+        service = VariantService(db, b.root / "research_library")
+        out = []
+        for record in service.list_variants(base.paper_id):
+            try:
+                if service.get_variant_spec(record.id).based_on_strategy_id == base.id:
+                    out.append(record)
+            except VariantError:
+                continue
+        return out
+
+    def _drop_spec_rows(db: Session, records: list) -> list[Path]:
+        files = []
+        for record in records:
+            found = _inside(record.file_path)
+            if found is not None:
+                files.append(found)
+            db.delete(record)
+        db.flush()
+        return files
+
+    @app.delete("/api/specs/{spec_id}")
+    def delete_spec(spec_id: str, request: Request, confirm: bool = False) -> dict:
+        """Delete one spec (and the variants built on it). Refused while a backtest or contract uses it."""
+        from quantforge.database.models.strategy import StrategyRecord as Spec
+
+        ident = _uuid(spec_id)
+        _own_spec(ident, request)
+        if not confirm:
+            raise HTTPException(400, "confirm the delete first")
+        with b.sessions() as db:
+            record = db.get(Spec, ident)
+            if record is None:
+                raise HTTPException(404, "no such spec")
+            if (job := b.jobs.busy_with(str(record.paper_id))) is not None:
+                raise HTTPException(409, f"wait for the running job ({job.label}) to end first")
+            group = [record] + (_variants_of(db, record) if record.variant == "base" else [])
+            why = _in_use(db, [r.id for r in group])
+            if why:
+                raise HTTPException(409, f"this spec cannot be deleted: {why}")
+            files = _drop_spec_rows(db, group)
+            db.commit()
+        for f in files:
+            f.unlink(missing_ok=True)
+        return {"deleted": [str(r.id) for r in group], "paper_id": str(record.paper_id)}
+
+    @app.delete("/api/papers/{paper_id}")
+    def delete_paper(paper_id: str, request: Request, confirm: bool = False) -> dict:
+        """Delete a paper from this person's library with its specs and its downloaded files."""
+        import shutil
+
+        from quantforge.database.models.paper import PaperRecord
+        from quantforge.database.models.strategy import StrategyRecord as Spec
+
+        ident = _uuid(paper_id)
+        _own_paper(ident, request)
+        if not confirm:
+            raise HTTPException(400, "confirm the delete first")
+        if (job := b.jobs.busy_with(str(ident))) is not None:
+            raise HTTPException(409, f"wait for the running job ({job.label}) to end first")
+        with b.sessions() as db:
+            paper = db.get(PaperRecord, ident)
+            if paper is None:
+                raise HTTPException(404, "no such paper")
+            records = list(db.scalars(select(Spec).where(Spec.paper_id == ident)).all())
+            why = _in_use(db, [r.id for r in records]) if records else None
+            if why:
+                raise HTTPException(409, f"this paper cannot be deleted: a spec of it is in use ({why})")
+            _drop_spec_rows(db, records)
+            title = paper.title
+            db.delete(paper)
+            db.commit()
+        folder = (b.root / "research_library" / str(ident)).absolute()
+        if folder.is_dir() and (b.root / "research_library").absolute() in folder.parents:
+            shutil.rmtree(folder, ignore_errors=True)
+        return {"deleted": str(ident), "title": title, "specs_deleted": len(records)}
 
     @app.delete("/api/specs/{spec_id}/gaps/{pillar}")
     def spec_gap_undo(spec_id: str, pillar: str, request: Request) -> dict:

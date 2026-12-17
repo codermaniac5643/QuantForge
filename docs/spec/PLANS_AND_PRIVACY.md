@@ -7,12 +7,12 @@
 ## Plans
 
 `config/plans.json` holds the plans: Free (₹0), Pro (₹299 a month), Premium (₹599 a month), and the yearly discount
-(25%: twelve months less a quarter, so ₹2,691 and ₹5,391). Each plan sets `extractions` (a limit, per `lifetime` or
-`month`; `null` is no limit), `agent_chat` and `live_prices`.
+(25%: twelve months less a quarter, so ₹2,691 and ₹5,391). Each plan sets `extractions` (a limit, per `day`, `month` or `lifetime`;
+`null` is no limit), `agent_chat` and `live_prices`.
 
 | | Free | Pro | Premium |
 |---|---|---|---|
-| Paid extractions | 2 in total | none set | none set |
+| Paid extractions | 2 a day (midnight to midnight, India time) | none set | none set |
 | Agent (chat, note, approvals) | no | yes | yes |
 | Live prices and Upstox login | no | yes | yes |
 

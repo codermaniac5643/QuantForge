@@ -107,6 +107,7 @@ class OpenAIProvider(LLMProvider):
                 input_tokens=usage.get("prompt_tokens", 0),
                 output_tokens=usage.get("completion_tokens", 0),
                 total_tokens=usage.get("total_tokens", 0),
+                finish_reason=data["choices"][0].get("finish_reason"),
             )
         except (KeyError, IndexError) as e:
             raise LLMProviderError(f"Failed to parse OpenAI response: {data}") from e

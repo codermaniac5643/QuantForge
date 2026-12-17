@@ -147,7 +147,7 @@ class VariantService:
 
     def __init__(self, session: Session, storage_root: Path) -> None:
         self.session = session
-        self.storage_root = storage_root
+        self.storage_root = Path(storage_root).absolute()      # see SpecWriter: paths are stored absolute
         self._repo = StrategyRepository(session)
 
     # ------------------------------------------------------------------

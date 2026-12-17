@@ -213,6 +213,14 @@ async def route_sections(
             result.input_tokens = response.input_tokens
             result.output_tokens = response.output_tokens
 
+            if not (response.content or "").strip():
+                # The budget manager already retried an empty answer with more room; say plainly what happened.
+                result.success = False
+                result.error = (f"The model sent an empty answer (finish_reason={response.finish_reason}, "
+                                f"{response.output_tokens} output tokens), even after a retry with more room.")
+                result.not_found = list(PILLARS)
+                return result
+
             parsed = _parse_routing_response(response.content)
             routing_map = parsed.get("routing_map", {})
             not_found = parsed.get("not_found", [])

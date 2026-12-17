@@ -88,3 +88,5 @@ These rules (reject freezes; late is recorded, not refused) were chosen while bu
 ## Tests
 
 `tests/web/test_api.py` (sign-in and CSRF on every route, the gate, owner calls, paid-extraction confirmation, arXiv and PDF checks, per-case backtest summaries, jobs) and `tests/backtesting/test_paper_review.py` (orders, decisions, late, the update gate, the review commands).
+
+**Jobs page next step (2026-12-16):** a finished job that knows its paper (uploads, arXiv imports, reading, extraction) shows a "Next step" button that opens that paper's page, where the next action (read the PDF, or the paid extraction) is. Upload jobs record the paper id from the CLI's JSON output (`api.py` `tidy`).

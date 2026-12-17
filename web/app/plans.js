@@ -13,6 +13,7 @@ const Plan = (() => {
   };
 })();
 
+const PER = {day: 'a day', month: 'a month', lifetime: 'in total'};
 const unlimited = me => Boolean(me.is_owner || me.is_admin);
 
 const FEATURES = {
@@ -29,7 +30,7 @@ const saving = p => (p.price_announced === false ? '' : ` (saves ${fmt.inr(p.yea
 function planFeatures(p) {
   const x = p.extractions;
   return [
-    ['Paid extractions', x.limit == null ? 'No limit set' : `${x.limit} ${x.per === 'month' ? 'a month' : 'in total'}`],
+    ['Paid extractions', x.limit == null ? 'No limit set' : `${x.limit} ${PER[x.per] || 'in total'}`],
     ['Agent chat, daily note and requests', p.agent_chat],
     ['Live prices and Upstox sign-in', p.live_prices],
     ['Your own private data', true],
@@ -72,7 +73,7 @@ function upgradeCard(detail, {onLeaveCard} = {}) {
     h('span', {class: 'lock', 'aria-hidden': 'true'}, '🔒'),
     h('h2', {}, limit ? `You have used your ${detail.limit} extractions` : `${f.name} is part of the Pro plan`),
     h('p', {class: 'note'}, limit
-      ? `${detail.used} of ${detail.limit} used${detail.per === 'month' ? ' this month' : ''}. ${f.what} Your own API key also works, without using the allowance.`
+      ? `${detail.used} of ${detail.limit} used${detail.per === 'month' ? ' this month' : detail.per === 'day' ? ' today' : ''}. ${f.what} Your own API key also works, without using the allowance.`
       : f.what),
     price,
     limit && link('Add your own API key', '#/keys'));

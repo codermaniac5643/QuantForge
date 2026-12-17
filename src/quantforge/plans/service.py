@@ -15,6 +15,7 @@ import json
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from zoneinfo import ZoneInfo
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -24,6 +25,8 @@ from sqlalchemy.orm import Session
 from quantforge.database.models.auth import UsageEventRecord, UserPlanRecord
 
 PERIODS = ("monthly", "yearly")
+DAY_ZONE = ZoneInfo("Asia/Kolkata")           # a day for the free allowance runs midnight to midnight in India
+WORDS = {"day": "a day", "month": "a month", "lifetime": "in total"}
 
 
 class PlanError(Exception):
@@ -143,12 +146,22 @@ class PlanService:
         return bool(self._plan(username).get(feature))
 
     def _window_start(self, username: str, rule: dict) -> datetime | None:
+        """When the current counting window began: None for lifetime. A day starts at midnight India time."""
         if rule["per"] == "lifetime":
             return None
+        if rule["per"] == "day":
+            local = self._clock().astimezone(DAY_ZONE)
+            return local.replace(hour=0, minute=0, second=0, microsecond=0)
         if rule["per"] == "month":
             now = self._clock()
             return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         raise ValueError(f"unknown quota window {rule['per']!r}")
+
+    def _window_end(self, rule: dict) -> str | None:
+        """When the count starts again, for the screen to say "back at ..."; None when it never does."""
+        if rule["per"] != "day":
+            return None
+        return (self._window_start("", rule) + timedelta(days=1)).isoformat()
 
     def used(self, username: str, kind: str = "extraction") -> int:
         rule = self._plan(username).get("extractions") or {"per": "lifetime"}
@@ -167,9 +180,9 @@ class PlanService:
         if limit is not None and self.used(username) >= limit:
             raise PlanError(402, {"code": "limit_reached", "feature": "extractions", "limit": limit,
                                   "used": self.used(username), "per": rule["per"],
-                                  "needed_plan": "pro",
+                                  "resets_at": self._window_end(rule), "needed_plan": "pro",
                                   "message": f"the {self.current(username)['plan']} plan includes {limit} "
-                                             f"extractions ({rule['per']}); you have used them"})
+                                             f"extractions {WORDS.get(rule['per'], rule['per'])}; you have used them"})
         event = uuid.uuid4()
         with self._sessions() as db:
             db.add(UsageEventRecord(id=event, username=username, kind="extraction", at=self._clock(), ref=ref))
@@ -188,6 +201,7 @@ class PlanService:
         rule = plan["extractions"]
         return {**now, "label": "Admin" if now.get("is_admin") else ("Owner" if now["is_owner"] else plan["label"]),
                 "extractions": {"limit": rule["limit"], "per": rule["per"], "used": self.used(username),
+                                "resets_at": self._window_end(rule),
                                 "left": None if rule["limit"] is None else max(0, rule["limit"] - self.used(username))},
                 "agent_chat": plan["agent_chat"], "live_prices": plan["live_prices"],
                 "price": {"currency": self.config.currency,

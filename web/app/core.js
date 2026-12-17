@@ -89,6 +89,7 @@ const api = (() => {
     get: async path => (await ok(await send(path))).json(),
     text: async path => (await ok(await send(path))).text(),
     post: async (path, body = {}) => (await ok(await send(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}), 'POST')).json(),
+    del: async path => (await ok(await send(path, {method: 'DELETE'}), 'DELETE')).json(),
     postFile: async (path, file) => (await ok(await send(path, {method: 'POST', headers: {'Content-Type': 'application/pdf'}, body: file}), 'POST')).json(),
   };
 })();

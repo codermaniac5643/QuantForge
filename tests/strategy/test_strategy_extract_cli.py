@@ -229,6 +229,24 @@ class TestExtractSingle:
             )
             assert result.exit_code != 0
 
+    def test_a_failed_extraction_in_json_mode_also_exits_nonzero(self, tmp_path):
+        """The web app runs it with --json and trusts the exit code: failure must not look like done."""
+        runner = _make_runner()
+        pkg_dir = tmp_path / PAPER_ID
+        pkg_dir.mkdir()
+        summary = {"paper_id": PAPER_ID, "outcome": "pipeline_error", "error": "LLM unreachable"}
+        with patch("quantforge.cli.commands.strategy_extract.get_session") as mock_sess_ctx, patch(
+            "quantforge.cli.commands.strategy_extract.PaperRepository"
+        ) as mock_repo_cls, patch("quantforge.cli.commands.strategy_extract._run_one_paper", return_value=summary):
+            session = MagicMock()
+            session.__enter__ = MagicMock(return_value=session)
+            session.__exit__ = MagicMock(return_value=False)
+            mock_sess_ctx.return_value = session
+            mock_repo_cls.return_value.get_by_id.return_value = _mock_paper(PAPER_ID)
+            result = runner.invoke(cli, ["strategy", "extract", "single", PAPER_ID, "--json",
+                                         "--library-root", str(tmp_path)])
+            assert result.exit_code == 1 and "pipeline_error" in result.output
+
 
 # ---------------------------------------------------------------------------
 # extract batch

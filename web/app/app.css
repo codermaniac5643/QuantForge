@@ -392,3 +392,16 @@ fieldset.rule legend { padding: 0 0.375rem; font-weight: 600; font-size: 0.8125r
 fieldset.rule summary { cursor: pointer; margin-bottom: 0.5rem; font-size: 0.8125rem; }
 .variant { display: flex; gap: 0.625rem; align-items: flex-start; padding: 0.625rem 0.75rem; border: 1.5px solid var(--line); border-radius: 0.875rem; cursor: pointer; }
 .variant p { margin: 0.25rem 0 0; }
+
+/* A running job: text and bar change in place, so nothing on the page redraws or blinks. */
+.live-job { display: grid; gap: 0.5rem; padding: 0.875rem 1rem; border-radius: 0.875rem; background: rgba(109, 74, 255, 0.07);
+  border: 1px solid rgba(109, 74, 255, 0.16); }
+.live-job b { font-size: 0.875rem; } .live-job span { font-size: 0.8125rem; color: var(--ink-soft); }
+.live-job .bar { height: 0.5rem; border-radius: 0.25rem; background: #ECE8F8; overflow: hidden; }
+.live-job .bar[hidden] { display: none; }
+.live-job .bar i { display: block; height: 100%; border-radius: inherit; transform-origin: left; transform: scaleX(var(--p, 0));
+  background: linear-gradient(90deg, var(--violet), var(--pink)); transition: transform 0.6s var(--out); }
+@media (prefers-reduced-motion: reduce) { .live-job .bar i { transition: none; } }
+.live-job .bar i { animation: working 1.8s ease-in-out infinite; }
+@keyframes working { 50% { opacity: 0.7; } }
+@media (prefers-reduced-motion: reduce) { .live-job .bar i { animation: none; } }

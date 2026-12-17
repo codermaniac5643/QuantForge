@@ -6,7 +6,7 @@
         "free": {
             "label": "Free",
             "monthly_price": 0,
-            "extractions": {"limit": 2, "per": "lifetime"},
+            "extractions": {"limit": 2, "per": "day"},
             "agent_chat": false,
             "live_prices": false
         },

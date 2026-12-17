@@ -10,6 +10,7 @@ in memory only: restarting the server forgets them, the work they did stays done
 
 from __future__ import annotations
 
+import inspect
 import os
 import subprocess
 import sys
@@ -21,6 +22,8 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+
+from quantforge.strategy.extraction.progress import MARKER, parse as parse_progress
 
 KEEP_OUTPUT = 20_000
 KEEP_JOBS = 100
@@ -41,6 +44,7 @@ class Job:
     finished_at: str | None = None
     exit_code: int | None = None
     output: str = ""
+    progress: dict | None = None      # extraction only: {stage, label, step, steps, percent, detail, updated_at}
     subject: str | None = None        # the paper id it is about, when known
 
     def public(self) -> dict:
@@ -54,15 +58,35 @@ class Job:
 Runner = Callable[..., tuple[int, str]]      # (args, cwd, timeout[, env=...]) -> (exit code, output)
 
 
-def run_cli(args: list[str], cwd: Path, timeout: float, env: dict | None = None) -> tuple[int, str]:
-    """`quantforge <args>` in a child process. Returns (exit code, combined output)."""
+def run_cli(args: list[str], cwd: Path, timeout: float, env: dict | None = None,
+            on_line: Callable[[str], None] | None = None) -> tuple[int, str]:
+    """`quantforge <args>` in a child process. Returns (exit code, combined output); `on_line` sees each line as it appears."""
     command = [sys.executable, "-c", "from quantforge.cli.main import cli; cli()", *args]
+    # A job's own settings: no SQL echo in its output, and progress lines for the screen's loading bar.
+    child_env = {**os.environ, "QUANTFORGE_ENV": "production", "QUANTFORGE_PROGRESS": "1", "QUANTFORGE_TIMINGS": "1", **(env or {})}
+    process = subprocess.Popen(command, cwd=cwd, env=child_env, text=True, bufsize=1,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    timed_out = threading.Event()
+
+    def stop() -> None:
+        timed_out.set()
+        process.kill()
+
+    timer = threading.Timer(timeout, stop)
+    timer.start()
+    lines: list[str] = []
     try:
-        done = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False,
-                              env={**os.environ, **env} if env else None)
-    except subprocess.TimeoutExpired as error:
-        return 124, f"stopped after {timeout:.0f} seconds\n{error.stdout or ''}"
-    return done.returncode, (done.stdout or "") + (done.stderr or "")
+        for line in process.stdout:               # type: ignore[union-attr]
+            lines.append(line)
+            if on_line is not None:
+                on_line(line.rstrip("\n"))
+        process.wait()
+    finally:
+        timer.cancel()
+    output = "".join(lines)
+    if timed_out.is_set():
+        return 124, f"stopped after {timeout:.0f} seconds\n{output}"
+    return process.returncode, output
 
 
 class JobQueue:
@@ -88,22 +112,38 @@ class JobQueue:
         with self._work:
             job.state, job.started_at = "running", datetime.now(timezone.utc).isoformat()
             try:
+                extra = {}
                 if job.env:
-                    code, output = self._runner(job.args, job.cwd or self._root, self._timeout, env=job.env)
-                else:
-                    code, output = self._runner(job.args, job.cwd or self._root, self._timeout)
+                    extra["env"] = job.env
+                if "on_line" in inspect.signature(self._runner).parameters:
+                    extra["on_line"] = lambda line: self._seen(job, line)
+                code, output = self._runner(job.args, job.cwd or self._root, self._timeout, **extra)
                 for secret in job.env.values():          # a key must never be kept in the output
                     output = output.replace(secret, "[key]")
             except Exception as error:          # noqa: BLE001 - a job must always end in a state
                 code, output = 1, f"could not run: {error}"
+            output = "\n".join(l for l in output.split("\n") if not l.startswith(MARKER))
             job.exit_code, job.output = code, output[-KEEP_OUTPUT:]
             job.state = "done" if code == 0 else "failed"
+            if code == 0 and job.progress:
+                job.progress = {**job.progress, "percent": 100}
             job.finished_at = datetime.now(timezone.utc).isoformat()
             if then is not None:                # runs whatever the outcome; it reads job.state
                 try:
                     then(job)
                 except Exception as error:      # noqa: BLE001
                     job.output += f"\nfollow-up failed: {error}"
+
+    def _seen(self, job: Job, line: str) -> None:
+        """A line of a running job's output: progress lines move the loading bar, the rest is kept for "show output"."""
+        found = parse_progress(line)
+        if found is not None:
+            job.progress = {**found, "updated_at": datetime.now(timezone.utc).isoformat()}
+        elif not line.startswith(MARKER):
+            secret_free = line
+            for secret in job.env.values():
+                secret_free = secret_free.replace(secret, "[key]")
+            job.output = (job.output + secret_free + "\n")[-KEEP_OUTPUT:]
 
     def get(self, job_id: str) -> Job | None:
         return self._jobs.get(job_id)

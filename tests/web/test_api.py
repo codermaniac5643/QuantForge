@@ -1,6 +1,7 @@
 """The app's API: sign-in on every route, the review gate, owner-only changes and background jobs."""
 
 import json
+from unittest.mock import ANY
 import uuid
 from datetime import date
 from pathlib import Path
@@ -292,6 +293,17 @@ def test_pdf_upload_is_checked_and_its_temp_file_removed(setup):
     assert stored.parent == setup.root / "research_library" / "_uploads" and not stored.exists()
 
 
+def test_a_finished_upload_job_knows_its_paper_so_the_jobs_page_can_offer_the_next_step(setup):
+    web = setup.client
+    sign_in(web)
+    paper_id = str(uuid.uuid4())
+    setup.runner.outputs["ingest"] = (0, json.dumps({"paper_id": paper_id, "state": "processed"}))
+    assert web.post("/api/papers/upload?title=Some+paper", content=b"%PDF-1.7 body").status_code == 200
+    assert setup.backend.jobs.wait()
+    job = web.get("/api/jobs").json()[-1]
+    assert job["state"] == "done" and job["subject"] == paper_id
+
+
 def test_spec_decisions_name_the_signed_in_reviewer(setup):
     web = setup.client
     sign_in(web)
@@ -456,7 +468,7 @@ def test_plan_prices_and_the_yearly_discount(setup):
     assert (by["free"]["monthly"], by["pro"]["monthly"], by["premium"]["monthly"]) == (0, 299, 599)
     assert (by["pro"]["yearly"], by["premium"]["yearly"]) == (2691, 5391)           # 12 months less 25%
     assert (by["pro"]["yearly_saves"], by["premium"]["yearly_saves"]) == (897, 1797)
-    assert by["free"]["extractions"] == {"limit": 2, "per": "lifetime"}
+    assert by["free"]["extractions"] == {"limit": 2, "per": "day"}
     assert not by["free"]["agent_chat"] and by["pro"]["agent_chat"] and by["premium"]["live_prices"]
 
 
@@ -465,7 +477,7 @@ def test_the_owner_is_not_limited_but_a_free_person_is(setup, auth_service):
     assert setup.client.get("/api/me/plan").json()["is_owner"] is True
     other = second_client(setup, auth_service)
     me = other.get("/api/me/plan").json()
-    assert me["plan"] == "free" and me["extractions"] == {"limit": 2, "per": "lifetime", "used": 0, "left": 2}
+    assert me["plan"] == "free" and me["extractions"] == {"limit": 2, "per": "day", "used": 0, "left": 2, "resets_at": ANY}
     assert me["agent_chat"] is False and me["live_prices"] is False
 
 
@@ -479,8 +491,8 @@ def test_a_free_person_gets_two_extractions_then_a_clear_refusal(setup, auth_ser
     refused = other.post(f"/api/papers/{third}/extract", json={"confirm_paid": True})
     assert refused.status_code == 402
     assert refused.json()["detail"] == {"code": "limit_reached", "feature": "extractions", "limit": 2, "used": 2,
-                                        "per": "lifetime", "needed_plan": "pro",
-                                        "message": "the free plan includes 2 extractions (lifetime); you have used them"}
+                                        "per": "day", "resets_at": ANY, "needed_plan": "pro",
+                                        "message": "the free plan includes 2 extractions a day; you have used them"}
     assert len(setup.runner.runs) == 2
     setup.backend.plans.activate(SECOND[0], "pro", "monthly")
     assert other.post(f"/api/papers/{third}/extract", json={"confirm_paid": True}).status_code == 200
@@ -791,3 +803,75 @@ def test_nobody_else_can_copy_or_fill_a_spec_that_is_not_theirs(setup, auth_serv
     assert other.post(f"/api/specs/{spec_id}/import", json={"text": "{}"}).status_code == 404
     assert other.post(f"/api/specs/{spec_id}/gaps/exit", json={"choice": "skip"}).status_code == 404
     assert other.delete(f"/api/specs/{spec_id}/gaps/exit").status_code == 404
+
+
+def test_the_free_allowance_comes_back_the_next_day_in_india(setup, auth_service):
+    from datetime import datetime, timedelta, timezone
+
+    other = second_client(setup, auth_service)
+    plans = setup.backend.plans
+    start = datetime(2026, 12, 14, 20, 0, tzinfo=timezone.utc)                  # 01:30 on the 15th in India
+    plans._clock = lambda: start
+    for n in range(2):
+        paper = add_paper(setup.session_factory, owner=SECOND[0], title=f"Day {n}")
+        assert other.post(f"/api/papers/{paper}/extract", json={"confirm_paid": True}).status_code == 200
+        setup.backend.jobs.wait()
+    me = other.get("/api/me/plan").json()["extractions"]
+    assert me["left"] == 0 and me["resets_at"].startswith("2026-12-16T00:00:00+05:30")
+    late = start + timedelta(hours=21)                                          # 22:30 the same day in India
+    plans._clock = lambda: late
+    assert other.get("/api/me/plan").json()["extractions"]["left"] == 0
+    plans._clock = lambda: start + timedelta(hours=23)                          # past midnight in India
+    assert other.get("/api/me/plan").json()["extractions"]["left"] == 2
+
+
+def test_a_person_can_delete_their_spec_and_paper_with_their_files(setup, tmp_path):
+    from quantforge.database.models.strategy import StrategyRecord
+
+    paper = add_paper(setup.session_factory, owner=TEST_USER, title="To delete")
+    spec_id = add_spec(setup.session_factory, paper)
+    folder = setup.root / "research_library" / paper
+    (folder / "strategy").mkdir(parents=True)
+    spec_file = folder / "strategy" / "spec_v1.json"
+    spec_file.write_text("{}")
+    with setup.session_factory() as db:
+        db.get(StrategyRecord, uuid.UUID(spec_id)).file_path = str(spec_file)
+        db.commit()
+    sign_in(setup.client)
+    assert setup.client.delete(f"/api/specs/{spec_id}").status_code == 400            # asks to confirm first
+    gone = setup.client.delete(f"/api/specs/{spec_id}?confirm=true")
+    assert gone.status_code == 200 and gone.json()["deleted"] == [spec_id] and not spec_file.exists()
+    assert setup.client.get(f"/api/specs/{spec_id}").status_code == 404
+    again = add_spec(setup.session_factory, paper)
+    assert setup.client.delete(f"/api/papers/{paper}").status_code == 400
+    done = setup.client.delete(f"/api/papers/{paper}?confirm=true").json()
+    assert done["title"] == "To delete" and done["specs_deleted"] == 1 and not folder.exists()
+    assert setup.client.get(f"/api/papers/{paper}").status_code == 404
+    assert setup.client.get(f"/api/specs/{again}").status_code == 404
+
+
+def test_a_spec_in_use_or_a_paper_being_worked_on_cannot_be_deleted(setup):
+    paper = add_paper(setup.session_factory, owner=TEST_USER, title="In use")
+    spec_id = add_spec(setup.session_factory, paper)
+    contracts = setup.root / "backtest_contracts"
+    contracts.mkdir()
+    (contracts / "mine.json").write_text(json.dumps({"strategy_id": spec_id}))
+    sign_in(setup.client)
+    blocked = setup.client.delete(f"/api/specs/{spec_id}?confirm=true")
+    assert blocked.status_code == 409 and "contract mine" in blocked.json()["detail"]
+    assert setup.client.delete(f"/api/papers/{paper}?confirm=true").status_code == 409
+    (contracts / "mine.json").unlink()
+    setup.runner.outputs["x"] = (0, "")
+    job = setup.backend.jobs.submit("process", "reading", TEST_USER, ["x"], subject=paper)
+    setup.backend.jobs.wait()
+    assert setup.client.delete(f"/api/specs/{spec_id}?confirm=true").status_code == 200
+
+
+def test_nobody_can_delete_someone_elses_paper_or_spec(setup, auth_service):
+    paper = add_paper(setup.session_factory, owner=TEST_USER, title="Not yours")
+    spec_id = add_spec(setup.session_factory, paper)
+    sign_in(setup.client)
+    other = second_client(setup, auth_service)
+    assert other.delete(f"/api/specs/{spec_id}?confirm=true").status_code == 404
+    assert other.delete(f"/api/papers/{paper}?confirm=true").status_code == 404
+    assert [p["title"] for p in setup.client.get("/api/papers").json()] == ["Not yours"]

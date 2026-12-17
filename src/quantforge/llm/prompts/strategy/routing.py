@@ -93,7 +93,7 @@ def build_routing_prompt(
     return f"""You are routing a research paper's sections to strategy extraction pillars.
 
 ABSTRACT:
-{abstract[:1500]}
+{(abstract or '')[:1500]}
 
 SECTIONS (index: title):
 {section_list}

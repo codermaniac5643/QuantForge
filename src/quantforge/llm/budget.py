@@ -1,7 +1,8 @@
 # src/quantforge/llm/budget.py
 
 import logging
-from dataclasses import dataclass, field
+import time
+from dataclasses import replace, dataclass, field
 from datetime import datetime, timezone
 from threading import Lock
 
@@ -45,6 +46,9 @@ class BudgetStatus:
     remaining_usd: float
     is_exhausted: bool
     is_warning: bool
+
+
+EMPTY_RETRY_CAP = 16000          # the most tokens a retry after an empty answer may ask for
 
 
 class BudgetManager:
@@ -204,34 +208,15 @@ class BudgetManager:
 
         # Make the actual call
         try:
-            response = await self._provider.complete(request)
-
-            with self._lock:
-                cost = response.estimated_cost_usd
-                self._total_spend_usd += cost
-                if paper_id:
-                    self._calls_per_paper[paper_id] = (
-                        self._calls_per_paper.get(paper_id, 0) + 1
-                    )
-                self._call_log.append(CallRecord(
-                    timestamp=datetime.now(timezone.utc),
-                    task=task,
-                    paper_id=paper_id,
-                    input_tokens=response.input_tokens,
-                    output_tokens=response.output_tokens,
-                    cost_usd=cost,
-                    model=response.model,
-                    success=True,
-                ))
-
-            logger.info(
-                "LLM call [%s] paper=%s — %d tokens, $%.6f (total: $%.4f)",
-                task,
-                paper_id or "none",
-                response.total_tokens,
-                cost,
-                self._total_spend_usd,
-            )
+            response = await self._timed_complete(request, task, paper_id)
+            if not (response.content or "").strip() and request.max_tokens < EMPTY_RETRY_CAP:
+                # A model that thinks before it answers can spend the whole token limit thinking and send nothing, and
+                # asking again with the same limit gives the same nothing. The retry has more room (and is billed).
+                bigger = replace(request, max_tokens=min(request.max_tokens * 4, EMPTY_RETRY_CAP))
+                logger.warning("model call: %s sent an empty answer (finish_reason=%s, %d output tokens at a limit of %d); "
+                               "retrying with a limit of %d", task, response.finish_reason, response.output_tokens,
+                               request.max_tokens, bigger.max_tokens)
+                response = await self._timed_complete(bigger, task, paper_id)
             return response
 
         except Exception as e:
@@ -248,6 +233,26 @@ class BudgetManager:
                     error=str(e),
                 ))
             raise
+
+    async def _timed_complete(self, request: LLMRequest, task: str, paper_id: str | None) -> LLMResponse:
+        """One provider call, timed, with its cost recorded."""
+        began = time.monotonic()
+        response = await self._provider.complete(request)
+        logger.info("model call: %s took %.1f s (%s, %d in, %d out, finish_reason=%s)", task,
+                    time.monotonic() - began, response.model, response.input_tokens, response.output_tokens,
+                    response.finish_reason)
+        with self._lock:
+            cost = response.estimated_cost_usd
+            self._total_spend_usd += cost
+            if paper_id:
+                self._calls_per_paper[paper_id] = self._calls_per_paper.get(paper_id, 0) + 1
+            self._call_log.append(CallRecord(
+                timestamp=datetime.now(timezone.utc), task=task, paper_id=paper_id,
+                input_tokens=response.input_tokens, output_tokens=response.output_tokens,
+                cost_usd=cost, model=response.model, success=True))
+        logger.info("LLM call [%s] paper=%s — %d tokens, $%.6f (total: $%.4f)", task, paper_id or "none",
+                    response.total_tokens, cost, self._total_spend_usd)
+        return response
 
     def call_log(self) -> list[CallRecord]:
         """Return a copy of the full call log."""

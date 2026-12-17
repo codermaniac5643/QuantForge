@@ -35,17 +35,18 @@ All routes need sign-in and the CSRF header on changes, except `/api/plans`, whi
 {"currency": "INR", "yearly_discount_percent": 25,
  "plans": [
   {"plan": "free", "label": "Free", "currency": "INR", "monthly": 0, "yearly": 0, "yearly_saves": 0,
-   "yearly_discount_percent": 0, "extractions": {"limit": 2, "per": "lifetime"}, "agent_chat": false, "live_prices": false},
+   "yearly_discount_percent": 0, "extractions": {"limit": 2, "per": "day"}, "agent_chat": false, "live_prices": false},
   {"plan": "pro", "label": "Pro", "currency": "INR", "monthly": 299, "yearly": 2691, "yearly_saves": 897,
    "yearly_discount_percent": 25, "extractions": {"limit": null, "per": "month"}, "agent_chat": true, "live_prices": true},
   {"plan": "premium", "label": "Premium", "monthly": 599, "yearly": 5391, "yearly_saves": 1797, "...": "same shape"}]}
 ```
-`limit: null` means no limit. `per` is `lifetime` or `month`.
+`limit: null` means no limit. `per` is `day`, `month` or `lifetime`. Free is 2 a day; a day runs midnight to midnight India time (IST). Extraction objects and
+the `limit_reached` error carry `resets_at` (ISO time with offset, for `day`; null otherwise): say "back at 12:00 am IST" or similar.
 
 ### `GET /api/me/plan`
 ```json
 {"plan": "free", "period": null, "expires_at": null, "expired": false, "is_owner": false, "label": "Free",
- "extractions": {"limit": 2, "per": "lifetime", "used": 1, "left": 1},
+ "extractions": {"limit": 2, "per": "day", "used": 1, "left": 1, "resets_at": "2026-12-16T00:00:00+05:30"},
  "agent_chat": false, "live_prices": false,
  "price": {"currency": "INR", "monthly": 0, "yearly": 0}}
 ```
@@ -75,8 +76,8 @@ When the plan stops a request, `detail` is an **object**, not a string. Check `t
 
 **402, an allowance used up** (paid extraction):
 ```json
-{"detail": {"code": "limit_reached", "feature": "extractions", "limit": 2, "used": 2, "per": "lifetime",
-            "needed_plan": "pro", "message": "the free plan includes 2 extractions (lifetime); you have used them"}}
+{"detail": {"code": "limit_reached", "feature": "extractions", "limit": 2, "used": 2, "per": "day", "resets_at": "2026-12-16T00:00:00+05:30",
+            "needed_plan": "pro", "message": "the free plan includes 2 extractions a day; you have used them"}}
 ```
 Handle both in one place (the API wrapper) and show the same upgrade prompt: what they hit, what Pro gives, and the price from `/api/plans`.
 
