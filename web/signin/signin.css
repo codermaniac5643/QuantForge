@@ -251,3 +251,15 @@ a:hover, .link:hover { text-decoration: underline; text-underline-offset: 0.1875
 .swap[hidden] { display: none; }
 .cookies { margin: 1.375rem 0 0; font-size: 0.75rem; color: var(--ink-faint); }
 .foot { margin-top: 0.5rem; }
+
+/* continue with GitHub or Google, through the central sign-in server */
+.social { display: grid; gap: 0.75rem; margin-top: 0.25rem; }
+.social[hidden] { display: none; }
+.or { display: flex; align-items: center; gap: 0.75rem; margin: 0; font-size: 0.75rem; color: var(--ink-soft); }
+.or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+.provider { display: flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 2.75rem; padding: 0 1rem; border-radius: 0.75rem;
+  border: 1.5px solid var(--line); background: #fff; color: var(--ink); font-weight: 600; font-size: 0.875rem; text-decoration: none; transition: border-color 0.2s, transform 0.2s, box-shadow 0.2s; }
+.provider:hover { border-color: rgba(109, 74, 255, 0.4); box-shadow: 0 0.5rem 1.25rem rgba(109, 74, 255, 0.12); text-decoration: none; transform: translateY(-1px); }
+.provider:focus-visible { outline: 0.1875rem solid rgba(109, 74, 255, 0.35); outline-offset: 0.1875rem; }
+.provider svg { width: 1.125rem; height: 1.125rem; flex: none; }

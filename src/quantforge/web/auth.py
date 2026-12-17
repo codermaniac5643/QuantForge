@@ -30,6 +30,7 @@ from quantforge.web.workspace import CURRENT_USER
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 PUBLIC_EXACT = {"/api/auth/login", "/api/auth/signup", "/api/auth/options", "/signin", "/signin/",
+                "/api/auth/sso/start", "/api/auth/sso/callback",
                 "/welcome", "/welcome/", "/prices/callback", "/api/plans"}
 PUBLIC_PREFIX = ("/signin/", "/welcome/")
 CSRF_HEADER = "x-csrf-token"
@@ -56,7 +57,8 @@ def _token(request: Request, cookie: str) -> tuple[str | None, bool]:
 
 
 def install(app: FastAPI, service: AuthService, signin_dir: Path, extra_hosts: set[str] = frozenset(),
-            secure_cookies: bool = False) -> None:
+            secure_cookies: bool = False, sso=None) -> None:
+    """`sso` is (SsoSettings, OidcClient) to turn on "Continue with single sign-on", or None for password only."""
     settings = service.settings
     allowed = {h.lower() for h in settings.allowed_hosts} | set(extra_hosts)
 
@@ -144,10 +146,13 @@ def install(app: FastAPI, service: AuthService, signin_dir: Path, extra_hosts: s
     @app.get("/api/auth/options")
     def options() -> dict:
         """What the sign-in page needs before anyone is signed in."""
-        return {"signup": settings.allow_signup, "min_password_length": settings.min_password_length}
+        return {"signup": settings.allow_signup, "min_password_length": settings.min_password_length,
+                "sso": sso is not None}
 
     def signed_in(done: SignIn) -> Response:
-        response = JSONResponse({"username": done.username, "expires_at": done.expires_at.isoformat()})
+        return set_cookies(done, JSONResponse({"username": done.username, "expires_at": done.expires_at.isoformat()}))
+
+    def set_cookies(done: SignIn, response: Response) -> Response:
         age = int(settings.session_hours * 3600)
         # Secure on a host behind HTTPS; on 127.0.0.1 it is plain http, where a Secure cookie would not be sent.
         # SameSite=Strict keeps other sites from sending it either way.
@@ -156,6 +161,12 @@ def install(app: FastAPI, service: AuthService, signin_dir: Path, extra_hosts: s
         response.set_cookie(settings.csrf_cookie, done.csrf, max_age=age, httponly=False, samesite="strict",
                             path="/", secure=secure_cookies)
         return response
+
+    if sso is not None:
+        from quantforge.web import sso as sso_module
+
+        sso_module.install(app, service, sso[0], sso[1], secure_cookies=secure_cookies,
+                           open_session=set_cookies, safe_next=_safe_next)
 
     @app.post("/api/auth/logout")
     async def logout(request: Request) -> Response:

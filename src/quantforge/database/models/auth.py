@@ -36,6 +36,21 @@ class WebUserRecord(Base):
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class WebIdentityRecord(Base):
+    """A sign-in through the central OAuth/OIDC server, tied to one local user.
+    (issuer, subject) is the permanent identity: the email can change, the subject cannot."""
+    __tablename__ = "web_identities"
+    __table_args__ = (UniqueConstraint("issuer", "subject", name="uq_web_identity_issuer_subject"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("web_users.id"), nullable=False,
+                                               index=True)
+    issuer: Mapped[str] = mapped_column(String(300), nullable=False)
+    subject: Mapped[str] = mapped_column(String(200), nullable=False)
+    email: Mapped[str | None] = mapped_column(String(254), nullable=True)   # as last seen at the provider
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
+
+
 class WebSessionRecord(Base):
     """One signed-in browser. The JWT carries this row's id (jti); sign-out sets revoked_at."""
     __tablename__ = "web_sessions"

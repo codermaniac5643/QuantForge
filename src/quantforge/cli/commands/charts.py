@@ -110,6 +110,16 @@ def _tunnel_hint(port: int) -> str:
             "there (needs Remote Login on this Mac; docs/spec/WEB_APP.md)")
 
 
+def _single_sign_on():
+    """(settings, client) for "Continue with single sign-on" when SSO_* are set, else None (password only)."""
+    from quantforge.web import sso
+
+    found = sso.load_sso_settings(Path.cwd())
+    if found:
+        click.echo(f"single sign-on through {found.issuer}")
+    return (found, sso.OidcClient(found)) if found else None
+
+
 @click.command("serve")
 @click.option("--port", default=8765, show_default=True, type=click.IntRange(1024, 65535),
               help="Port on 127.0.0.1 (8000 is left for the Upstox login).")
@@ -154,7 +164,8 @@ def serve_cmd(port: int, no_browser: bool, accounts_dir: Path | None) -> None:
             (Path.cwd() / "config" / "backtest.json").read_text(encoding="utf-8"))["paper"]["accounts_dir"]).resolve()
         backend = web_api.default_backend(Path.cwd(), folder)
         jobs = web_scheduler.build(Path.cwd(), backend.jobs, backend)
-        app = create_app(Path.cwd(), accounts_dir=folder, auth=auth, backend=backend, production=hosted, scheduler=jobs)
+        app = create_app(Path.cwd(), accounts_dir=folder, auth=auth, backend=backend, production=hosted, scheduler=jobs,
+                         sso=_single_sign_on())
         jobs.start()
         click.echo(f"serving https://{hosted.host}/app/ from port {hosted.port}; the morning update and the price feed run by themselves")
         try:
@@ -163,7 +174,8 @@ def serve_cmd(port: int, no_browser: bool, accounts_dir: Path | None) -> None:
         finally:
             jobs.stop()
         return
-    app = create_app(Path.cwd(), accounts_dir=accounts_dir.resolve() if accounts_dir else None, auth=auth)
+    app = create_app(Path.cwd(), accounts_dir=accounts_dir.resolve() if accounts_dir else None, auth=auth,
+                     sso=_single_sign_on())
     url = f"http://{HOST}:{port}/app/"   # sends you to /signin/ first when not signed in
     click.echo(f"serving {url}  (Ctrl+C to stop)")
     click.echo(f"from another computer: {_tunnel_hint(port)}")

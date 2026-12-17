@@ -247,7 +247,7 @@ def open_web(auth_service, tmp_path):
 
 
 def test_sign_up_is_off_unless_the_config_turns_it_on(web):
-    assert web.get("/api/auth/options").json() == {"signup": False, "min_password_length": 12}
+    assert web.get("/api/auth/options").json() == {"signup": False, "min_password_length": 12, "sso": False}
     refused = web.post("/api/auth/signup", json={"username": "newcomer", "password": "a long password 1"})
     assert refused.status_code == 403 and "turned off" in refused.json()["detail"]
     assert web.get("/api/auth/me").status_code == 401

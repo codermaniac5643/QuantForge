@@ -51,7 +51,7 @@ def create_sources(root: Path, accounts_dir: Path | None = None):
 def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings | None = None,
                accounts_dir: Path | None = None, outputs_dir: Path | None = None,
                auth: AuthService | None = None, extra_hosts: set[str] = frozenset(),
-               backend=None, app_dir: Path | None = None, production=None, scheduler=None) -> FastAPI:
+               backend=None, app_dir: Path | None = None, production=None, scheduler=None, sso=None) -> FastAPI:
     settings = settings or load_chart_settings(root / "config")
     data_dir = data_dir or root / "market_data"
     accounts_dir = accounts_dir or _accounts_dir(root)
@@ -70,7 +70,7 @@ def create_app(root: Path, data_dir: Path | None = None, settings: ChartSettings
     hosts = set(extra_hosts) | ({production.host} if production else set())
     sign_in_service = auth or build_service(root)
     web_auth.install(app, sign_in_service, root / "web" / "signin", hosts,
-                     secure_cookies=production is not None)
+                     secure_cookies=production is not None, sso=sso)
 
     from quantforge.web import api as web_api
 

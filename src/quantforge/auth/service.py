@@ -37,10 +37,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from quantforge.database.models.auth import WebAuthEventRecord, WebSessionRecord, WebUserRecord
+from quantforge.database.models.auth import WebAuthEventRecord, WebIdentityRecord, WebSessionRecord, WebUserRecord
 
 ALGORITHM = "HS256"
 WEB_SIGNUP = "web sign-up"
+SSO_SIGNUP = "single sign-on sign-up"
 USERNAME_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789._-")
 EMAIL_SHAPE = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s.]{2,}$")
 
@@ -305,17 +306,7 @@ class AuthService:
             if self._hasher.check_needs_rehash(user.password_hash):
                 user.password_hash = self._hasher.hash(password)
             user.failed_attempts, user.locked_until, user.last_login_at = 0, None, now
-            expires = now + timedelta(hours=self.settings.session_hours)
-            row = WebSessionRecord(id=uuid.uuid4(), user_id=user.id, issued_at=now, expires_at=expires,
-                                   user_agent=(user_agent or "")[:200] or None)
-            db.add(row)
-            csrf = secrets.token_urlsafe(32)
-            token = jwt.encode({"sub": name, "jti": str(row.id), "csrf": csrf, "iat": now, "nbf": now,
-                                "exp": expires, "iss": self.settings.issuer, "aud": self.settings.audience},
-                               self._secret, algorithm=ALGORITHM)
-            self._event(db, name, "login_ok")
-            db.commit()
-            return SignIn(token=token, csrf=csrf, expires_at=expires, username=name)
+            return self._open_session(db, user, now, user_agent)
 
     def check(self, token: str) -> Principal:
         """The signed-in user behind a token, or AuthError(401)."""
@@ -344,6 +335,100 @@ class AuthService:
                        .values(revoked_at=self._clock()))
             self._event(db, principal.username, "logout")
             db.commit()
+
+    # ── single sign-on (the central OAuth/OIDC server) ───────────────────────
+
+    def sign_in_sso(self, issuer: str, subject: str, email: str | None, user_agent: str | None = None) -> SignIn:
+        """Sign in the person the central server vouched for.
+
+        The identity is (issuer, subject). A first visit makes a new local account with a password that
+        nobody knows (so the only way in is the central server). It is NEVER matched to an existing
+        account by email: local emails are not verified, so that would let someone who registered here
+        first with your address take over your sign-in. Linking an existing account is done from inside
+        that account (`link_sso`).
+        """
+        now = self._clock()
+        with self._sessions() as db:
+            found = db.scalar(select(WebIdentityRecord).where(
+                WebIdentityRecord.issuer == issuer, WebIdentityRecord.subject == subject))
+            if found is not None:
+                user = db.get(WebUserRecord, found.user_id)
+                if user.disabled:
+                    self._event(db, user.username, "login_refused", "disabled (single sign-on)")
+                    db.commit()
+                    raise AuthError("this account is disabled", 403)
+            else:
+                user = self._new_sso_user(db, issuer, subject, email, now)
+            user.last_login_at = now
+            self._event(db, user.username, "sso_login")
+            return self._open_session(db, user, now, user_agent)
+
+    def link_sso(self, username: str, issuer: str, subject: str, email: str | None) -> None:
+        """Attach a central-server identity to an existing local user (who is signed in)."""
+        with self._sessions() as db:
+            user = self._user(db, self.check_username(username))
+            taken = db.scalar(select(WebIdentityRecord).where(
+                WebIdentityRecord.issuer == issuer, WebIdentityRecord.subject == subject))
+            if taken is not None:
+                if taken.user_id == user.id:
+                    return
+                raise AuthError("that single sign-on account is already linked to another user", 409)
+            db.add(WebIdentityRecord(user_id=user.id, issuer=issuer, subject=subject,
+                                     email=(email or None) and email[:254], created_at=self._clock()))
+            self._event(db, user.username, "sso_linked")
+            db.commit()
+
+    def sso_linked(self, username: str, issuer: str) -> bool:
+        with self._sessions() as db:
+            user = self._user(db, username)
+            return db.scalar(select(func.count()).select_from(WebIdentityRecord).where(
+                WebIdentityRecord.user_id == user.id, WebIdentityRecord.issuer == issuer)) > 0
+
+    def _new_sso_user(self, db: Session, issuer: str, subject: str, email: str | None, now: datetime) -> WebUserRecord:
+        if not self.settings.allow_signup:
+            raise AuthError("sign-up is turned off: ask the owner to add you", 403)
+        address = self.check_email(email)
+        if address is None:
+            raise AuthError("the sign-in server did not share an email address", 400)
+        recent = db.scalar(select(func.count()).select_from(WebAuthEventRecord).where(
+            WebAuthEventRecord.event == "user_added", WebAuthEventRecord.detail.in_([WEB_SIGNUP, SSO_SIGNUP]),
+            WebAuthEventRecord.at > now - timedelta(hours=1)))
+        if (recent or 0) >= self.settings.signups_per_hour:
+            raise AuthError("too many new accounts in the last hour: try again later", 429)
+        if db.scalar(select(WebUserRecord).where(func.lower(WebUserRecord.email) == address)):
+            raise AuthError("an account with that email already exists here: sign in with its password, then "
+                            "link single sign-on from your account", 409)
+        username = self._free_username(db, address)
+        user = WebUserRecord(username=username, password_hash=self._hasher.hash(secrets.token_urlsafe(48)),
+                             email=address, created_at=now, password_changed_at=now)
+        db.add(user)
+        db.flush()
+        db.add(WebIdentityRecord(user_id=user.id, issuer=issuer, subject=subject, email=address, created_at=now))
+        self._event(db, username, "user_added", SSO_SIGNUP)
+        return user
+
+    def _free_username(self, db: Session, email: str) -> str:
+        base = "".join(c for c in email.split("@")[0].lower() if c in USERNAME_CHARS)[:56] or "user"
+        base = base.ljust(3, "0")
+        for attempt in range(50):
+            candidate = base if attempt == 0 else f"{base}{secrets.randbelow(10_000):04d}"
+            if db.scalar(select(WebUserRecord).where(WebUserRecord.username == candidate)) is None:
+                return candidate
+        raise AuthError("could not choose a username: try again", 500)
+
+    def _open_session(self, db: Session, user: WebUserRecord, now: datetime, user_agent: str | None) -> SignIn:
+        """Shared by password and single sign-on: one session row, its JWT, the CSRF value. Commits."""
+        expires = now + timedelta(hours=self.settings.session_hours)
+        row = WebSessionRecord(id=uuid.uuid4(), user_id=user.id, issued_at=now, expires_at=expires,
+                               user_agent=(user_agent or "")[:200] or None)
+        db.add(row)
+        csrf = secrets.token_urlsafe(32)
+        token = jwt.encode({"sub": user.username, "jti": str(row.id), "csrf": csrf, "iat": now, "nbf": now,
+                            "exp": expires, "iss": self.settings.issuer, "aud": self.settings.audience},
+                           self._secret, algorithm=ALGORITHM)
+        self._event(db, user.username, "login_ok")
+        db.commit()
+        return SignIn(token=token, csrf=csrf, expires_at=expires, username=user.username)
 
     # ── helpers ──────────────────────────────────────────────────────────────
 

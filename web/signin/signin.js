@@ -19,6 +19,10 @@ fetch('/api/auth/options', {credentials: 'same-origin'})
     if (!o) return;
     minPassword = o.min_password_length;
     $('#signup [name=password]').placeholder = `At least ${minPassword} characters`;
+    if (o.sso) {
+      $$('[data-sso-only]').forEach(el => { el.hidden = false; });
+      $$('.provider').forEach(a => { a.href = `/api/auth/sso/start?provider=${a.dataset.provider}&next=${encodeURIComponent(nextPage())}`; });
+    }
     if (o.signup) {
       $$('[data-signup-only]').forEach(el => { el.hidden = false; });
       if (location.hash === '#signup') { $('#signin').hidden = true; $('#signup').hidden = false; }
@@ -179,3 +183,18 @@ $('#signup').addEventListener('submit', e => {
     return ok;
   });
 });
+
+// ── a single sign-on attempt that did not work: the server sends us back with ?sso_error=<word> ──
+{
+  const problems = {
+    denied: 'Single sign-on was cancelled.',
+    state: 'That single sign-on attempt expired. Please try again.',
+    server: 'The single sign-on server could not be reached. Try again in a moment.',
+    exchange: 'Single sign-on could not be completed. Please try again.',
+    token: 'The single sign-on answer could not be verified, so you were not signed in.',
+    account: 'This single sign-on account cannot be used here. If you already have a QuantForge account, sign in with its password, then link single sign-on from your account.',
+    busy: 'Too many sign-ups right now. Try again later.',
+  };
+  const code = new URLSearchParams(location.search).get('sso_error');
+  if (code) say($('#signin'), problems[code] || 'Single sign-on did not work. Please try again.');
+}
