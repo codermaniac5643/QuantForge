@@ -187,28 +187,21 @@ PAGES.paper = (view, id) => screen(view, () => api.get(`/api/papers/${q(id)}`), 
 
   const extract = async e => {
     const button = e.currentTarget;
-    Plan.forget();
-    let me, keys;
-    try { [me, keys] = await Promise.all([Plan.mine(), api.get('/api/me/keys')]); } catch (err) { return toast(errText(err), true); }
+    let keys;
+    try { keys = await api.get('/api/me/keys'); } catch (err) { return toast(errText(err), true); }
     const own = keys.keys.filter(k => k.saved).map(k => k.label);
-    const x = me.extractions;
-    const counted = !me.is_owner && x.limit != null;
-    if (counted && x.left === 0 && !own.length)
-      return upgradePrompt({code: 'limit_reached', feature: 'extractions', limit: x.limit, used: x.used, per: x.per, needed_plan: 'pro'});
-    const paysMoney = me.is_owner || me.is_admin || own.length > 0;
     const ok = await ask({
       title: 'Start a paid extraction?',
       body: [
         h('p', {}, 'It runs the screener, then the routing, extraction and validation model calls, then the deterministic guards.'),
-        counted && h('p', {}, h('b', {}, `This uses 1 of your ${x.left} remaining extractions`), ` (${x.limit} ${({day: 'a day', month: 'a month'})[x.per] || 'in total'}). A run that fails is not counted.`),
-        own.length > 0 && h('p', {}, `You saved your own ${own.join(' and ')} key. If extraction runs on that provider, it is billed to your account and not counted.`),
-        paysMoney && h('p', {}, h('b', {}, `Cost: ${p.extraction_cost}.`)),
+        own.length > 0 && h('p', {}, `You saved your own ${own.join(' and ')} key. If extraction runs on that provider, it is billed to your account.`),
+        h('p', {}, h('b', {}, `Cost: ${p.extraction_cost}.`)),
         p.specs.length > 0 && banner('warn', `This paper already has ${p.specs.length} spec(s). A new run makes another version.`),
       ],
-      check: paysMoney ? 'I understand this run costs money.' : 'Use one of my extractions.',
+      check: 'I understand this run costs money.',
       confirm: 'Extract (paid)',
     });
-    if (ok && await act(`/api/papers/${q(p.id)}/extract`, {confirm_paid: true}, 'Extraction started.', button)) { Plan.forget(); setTimeout(reload, 600); }
+    if (ok && await act(`/api/papers/${q(p.id)}/extract`, {confirm_paid: true}, 'Extraction started.', button)) setTimeout(reload, 600);
   };
 
   return [

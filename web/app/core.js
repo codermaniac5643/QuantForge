@@ -60,14 +60,12 @@ const fmt = (() => {
 // ── requests ────────────────────────────────────────────────────────────────
 const api = (() => {
   const csrf = () => decodeURIComponent((document.cookie.match(/(?:^|;\s*)qf_csrf=([^;]+)/) || [])[1] || '');
-  // detail is a sentence, or an object when a plan stops the request. A change that a plan
-  // stops opens the upgrade prompt here, so every screen behaves the same.
+  // detail is a sentence, or an object with a code and a message.
   async function problem(r, method) {
     const {detail} = await r.json().catch(() => ({}));
     if (detail && typeof detail === 'object') {
       const error = new Error(detail.message || r.statusText);
       error.detail = detail;
-      if (method !== 'GET' && ['upgrade_required', 'limit_reached'].includes(detail.code)) upgradePrompt(detail);
       return error;
     }
     return new Error(typeof detail === 'string' ? detail : r.statusText || `error ${r.status}`);
@@ -366,7 +364,7 @@ async function act(path, body, message, button) {
     if (message) toast(typeof message === 'function' ? message(r) : message);
     return r;
   } catch (e) {
-    if (!e.detail) toast(errText(e), true);   // a plan limit has its own prompt
+    if (!e.detail) toast(errText(e), true);
     return null;
   }
 }

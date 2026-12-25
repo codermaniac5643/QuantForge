@@ -1,4 +1,4 @@
-// The public landing page, the same for every visitor. Its one request is for the public plan prices.
+// The public landing page, the same for every visitor.
 // Motion: the top bar turns to glass on scroll, the nav highlight and the evidence switch
 // slide, sections rise in, the hero scene leans away from the pointer, feature cards tilt
 // toward it, buttons lean and ripple. Reduce Motion turns it off.
@@ -158,42 +158,3 @@ $$('.qs details').forEach(d => d.addEventListener('toggle', () => {
   if (d.open) $$('.qs details').forEach(o => { if (o !== d) o.open = false; });
 }));
 
-// ── pricing: every amount and limit comes from the server ──────────────────
-function el(tag, cls, ...kids) {
-  const node = document.createElement(tag);
-  if (cls) node.className = cls;
-  node.append(...kids);
-  return node;
-}
-fetch('/api/plans').then(r => (r.ok ? r.json() : Promise.reject(new Error(r.status)))).then(c => {
-  let period = 'monthly';
-  const included = p => {
-    const x = p.extractions;
-    return [
-      x.limit == null ? 'Paid extractions: no limit set' : `${x.limit} paid extractions ${x.per === 'month' ? 'a month' : 'in total'}`,
-      p.agent_chat ? 'Agent chat, daily note and requests' : null,
-      p.live_prices ? 'Live prices' : null,
-      'Your own private data',
-      'Your own API keys (optional)',
-    ].filter(Boolean);
-  };
-  const draw = () => $('#prices').replaceChildren(...c.plans.map(p => {
-    const yearly = period === 'yearly';
-    const cta = el('a', p.monthly ? 'ghost big' : 'go', el('span', '', p.monthly ? `Start free, then ${p.label}` : 'Start free'));
-    cta.href = '/signin/#signup';
-    return el('article', 'price-card',
-      el('h3', '', p.label),
-      el('p', 'amount', el('b', '', p.price_announced === false ? '---' : inr.format(yearly ? p.yearly : p.monthly)), ` a ${yearly ? 'year' : 'month'}`),
-      el('p', 'saving', !p.monthly ? 'No card needed' : p.price_announced === false ? 'Price to be announced' : yearly ? `Saves ${inr.format(p.yearly_saves)} (${p.yearly_discount_percent}% off)` : `or ${inr.format(p.yearly)} a year`),
-      el('ul', '', ...included(p).map(t => el('li', '', t))),
-      cta);
-  }));
-  $$('#pricing [data-period]').forEach(b => b.addEventListener('click', () => {
-    period = b.dataset.period;
-    $$('#pricing [data-period]').forEach(o => o.setAttribute('aria-pressed', String(o === b)));
-    draw();
-  }));
-  $('#price-note').textContent = `Yearly is twelve months less ${c.yearly_discount_percent}%.`;
-  draw();
-  $('#pricing').hidden = false;
-}).catch(() => { $('.links a[href="#pricing"]').hidden = true; });

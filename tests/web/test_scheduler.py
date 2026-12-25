@@ -255,7 +255,7 @@ def test_the_button_is_refused_while_the_redirect_is_the_local_one(tmp_path):
     assert client.post("/api/prices/login").status_code == 503
 
 
-# ── a shared host: one update per person, the note and the feed only for plans that include them ──────────
+# ── a shared host: one update per person, the note and the feed ──────────
 
 def shared_rig(tmp_path, allowed_note=(), feed_folder=None):
     seen: list[tuple[list[str], Path]] = []

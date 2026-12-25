@@ -37,5 +37,3 @@
 @media (prefers-reduced-motion: reduce) {
   .menu, .nav-glow, .nav .grp > button::after { transition: none !important; }
 }
-.nav .grp.locked > button::before, .menu a.locked b::after { content: '🔒'; font-size: 0.6875rem; }
-.menu a.locked b::after { margin-left: 0.375rem; }

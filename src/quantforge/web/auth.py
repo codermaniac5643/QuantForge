@@ -31,7 +31,7 @@ from quantforge.web.workspace import CURRENT_USER
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 PUBLIC_EXACT = {"/api/auth/login", "/api/auth/signup", "/api/auth/options", "/signin", "/signin/",
                 "/api/auth/sso/start", "/api/auth/sso/callback",
-                "/welcome", "/welcome/", "/prices/callback", "/api/plans"}
+                "/welcome", "/welcome/", "/prices/callback"}
 PUBLIC_PREFIX = ("/signin/", "/welcome/")
 CSRF_HEADER = "x-csrf-token"
 

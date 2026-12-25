@@ -54,7 +54,6 @@ def install(app, b, *, credentials=None, exchange=None, store=None, pending: Pen
     from fastapi.responses import HTMLResponse
     from starlette.concurrency import run_in_threadpool
 
-    from quantforge.plans.service import PlanError
     from quantforge.prices import auth
     from quantforge.prices.config import load_prices_config
 
@@ -81,11 +80,6 @@ def install(app, b, *, credentials=None, exchange=None, store=None, pending: Pen
     @app.post("/api/prices/login")
     def start(request: Request) -> dict:
         user = getattr(getattr(request.state, "user", None), "username", "")
-        if user and getattr(b, "plans", None) is not None:
-            try:
-                b.plans.require(user, "live_prices")
-            except PlanError as error:
-                raise HTTPException(error.status, error.detail) from None
         found = creds()
         if not found.redirect_uri.endswith("/prices/callback"):
             raise HTTPException(503, "set UPSTOX_REDIRECT_URI to https://<this host>/prices/callback, and register "

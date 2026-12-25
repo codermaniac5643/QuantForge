@@ -1,3 +1,5 @@
+> **2026-12-25:** the plans, prices, limits and upgrade prompts described in this file were removed (branch `remove-plans`, one commit, `git revert` brings them back). The private-workspace and privacy parts still apply.
+
 # Plans and private data (backend)
 
 **Document:** `docs/spec/PLANS_AND_PRIVACY.md`

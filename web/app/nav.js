@@ -87,7 +87,7 @@ window.QFNav = (() => {
       nav.append(el('div', {class: 'grp', 'data-owns': g.owns.join(' ')},
         el('button', {type: 'button', 'aria-haspopup': 'true', 'aria-expanded': 'false'}, g.title), menu));
     });
-    nav.append(el('a', {href: '/app/#/plans', 'data-nav': 'plans'}, 'Plans'), glow);
+    nav.append(glow);
 
     nav.querySelectorAll('.grp').forEach(t => toggleable(t, true));
     const me = document.querySelector('.me');
@@ -115,14 +115,9 @@ window.QFNav = (() => {
     follow(nav, a);
   }
 
-  /** A lock on what this person's plan leaves out. The entry stays: nothing is hidden. */
-  function lock(plan) {
-    admin(plan.is_admin);
-    const item = document.querySelector('.nav .menu a[data-path="agent"]');
-    if (!item) return;
-    item.classList.toggle('locked', !plan.agent_chat);
-    item.closest('.grp').classList.toggle('locked', !plan.agent_chat);
-    if (!plan.agent_chat) item.querySelector('span').textContent = 'Part of the Pro plan';
+  /** Shows the Admin entry for an admin. */
+  function lock(me) {
+    admin(me.is_admin);
   }
 
   return {GROUPS, build, mark, close, lock};

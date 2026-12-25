@@ -14,7 +14,7 @@ const LEGAL_DOCS = [
       {
         title: 'What we keep',
         body: [
-          'Only what the app needs to work: your username and a salted hash of your password (never the password), your sign-in and sign-out times, the papers you import, the strategies, backtests and paper accounts you create, your chart watchlists, and the requests you make to the agent. Your plan, the number of paid extractions you have used and the email address you give when you sign up are kept too.',
+          'Only what the app needs to work: your username and a salted hash of your password (never the password), your sign-in and sign-out times, the papers you import, the strategies, backtests and paper accounts you create, your chart watchlists, and the requests you make to the agent. The email address you give when you sign up is kept too.',
           'You can sign in with your email or your username. QuantForge sends no email today. We do not ask for your name, phone number, location or payment details.',
           'Your records are private to your account: other people who use this QuantForge cannot see them. The person who runs the server can.',
           'If you add your own model-provider API key, it is stored encrypted, shown back only as its last four characters, used only for your own paid runs, and you can remove it at any time.',
@@ -101,13 +101,7 @@ const LEGAL_DOCS = [
     sections: [
       {
         title: 'Today',
-        body: ['Nothing is charged and no payment details are asked for, so there is nothing to refund. There is no checkout yet: paid plans are set by the person who runs this QuantForge.'],
-      },
-      {
-        title: 'When paid plans arrive',
-        body: [
-          'The plan page will show each plan\'s full price, what it includes and how to cancel, before you pay. The refund terms will be added here and shown at checkout. Any law that gives you a right to a refund or a cooling-off period still applies.',
-        ],
+        body: ['Nothing is charged and no payment details are asked for, so there is nothing to refund. QuantForge has no paid plans.'],
       },
     ],
   },
@@ -140,7 +134,7 @@ const LEGAL_DOCS = [
         title: 'What we claim',
         body: [
           DISCLAIMER,
-          'We make only claims the app can show: a strategy\'s marks come from a backtest you can open, case by case. There are no testimonials or star ratings, and none are invented. Paid plan prices are shown as --- until they are announced; nothing is charged yet.',
+          'We make only claims the app can show: a strategy\'s marks come from a backtest you can open, case by case. There are no testimonials or star ratings, and none are invented.',
         ],
       },
       {

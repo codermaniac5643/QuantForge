@@ -31,7 +31,7 @@ function pick(route) {
   }
   const all = {papers: 'papers', pipeline: 'pipeline', jobs: 'jobs', strategies: 'strategies', backtests: 'backtests',
     accounts: 'accounts', replays: 'replays', reviews: 'reviews', agent: 'agent', audit: 'audit', system: 'system',
-    plans: 'plans', keys: 'keys', legal: 'legal', charts: 'charts', admin: 'admin'}[first];
+    keys: 'keys', legal: 'legal', charts: 'charts', admin: 'admin'}[first];
   return all ? v => PAGES[all](v, route) : null;
 }
 
@@ -71,28 +71,13 @@ function shell() {
   api.get('/api/auth/me').then(me => {
     $('#me-name').textContent = me.username;
     $('#avatar').textContent = me.username.slice(0, 1).toUpperCase();
+    QFNav.lock(me);
   }).catch(() => {});
   $('#signout').addEventListener('click', async () => {
     await api.send('/api/auth/logout', {method: 'POST'}).catch(() => {});
     location.href = '/welcome/';
   });
-  Plan.mine().then(me => {
-    QFNav.lock(me);
-    $('#me-plan').textContent = me.label;
-  }).catch(() => {});
   api.get('/api/system').then(s => {
-    if (s.live_prices_included === false) {
-      const light = $('#live');
-      light.classList.add('locked');
-      light.title = 'Live prices are part of the Pro plan';
-      light.setAttribute('role', 'button');
-      light.tabIndex = 0;
-      $('#live span').textContent = '🔒 Live prices';
-      const open = () => upgradePrompt(lockedDetail('live_prices'));
-      light.addEventListener('click', open);
-      light.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
-      return;
-    }
     const age = s.live_newest ? (Date.now() - new Date(s.live_newest).getTime()) / 1000 : Infinity;
     const on = s.live_prices > 0 && age <= s.feed_stale_after_seconds;
     $('#live').classList.toggle('on', on);

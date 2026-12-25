@@ -2,7 +2,7 @@
 """
 One private folder of working files per person, so nobody sees anyone else's data.
 
-The owner account (the first user, or `owner` in config/plans.json, or QUANTFORGE_WORKSPACE_OWNER) keeps working in
+The owner account (the first user, or QUANTFORGE_WORKSPACE_OWNER) keeps working in
 the project folder itself, so everything that existed before sign-up stays where it is. Everyone else gets
 workspaces/<name>/ with their own empty copies of the data folders and links to the shared, read-only
 parts (config, market prices). Commands started for a person run inside their workspace, because every
