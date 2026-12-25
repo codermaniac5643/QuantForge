@@ -3,11 +3,11 @@
 **Document:** `docs/design/FRONTEND_PAGES.md`
 **Updated:** 2026-12-10
 **Status:** v1 built 2026-12-10 ([WEB_APP.md](../spec/WEB_APP.md)). v2: Strategies and evidence built 2026-12-11; the agent panel (note, chat, spend) and a System page exist.
-**Design reference:** `3 · App home (F + H merged)-html.zip` (`App.dc.html`, the app home). An older mockup is [frontend_mockup.html](frontend_mockup.html).
+**Design reference:** `A · Aurora glass (light, violet–pink)-html.zip`, the look the app uses. The older dark mockup and the "App home" design zip were removed on 2026-12-25 (they are in git history).
 
 Decisions already made:
 - It runs on this laptop only, at 127.0.0.1.
-- It uses a dark trading-terminal look. The chart page stays white.
+- It uses the Aurora glass look (light, violet to pink), the same on every page.
 - The review-day approval gate gets built.
 - JWT login comes before the frontend.
 
