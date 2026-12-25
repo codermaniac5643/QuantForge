@@ -45,9 +45,9 @@ PAGES.replays = view => screen(view, () => api.get('/api/replays'), list => [
 ]);
 
 PAGES.account = (view, id) => screen(view, async () => {
-  const [d, me] = await Promise.all([api.get(`/api/accounts/${q(id)}`), Plan.mine()]);
-  return {d, me};
-}, ({d, me}, reload) => accountView(id, d, reload, false, me.live_prices));
+  const d = await api.get(`/api/accounts/${q(id)}`);
+  return {d};
+}, ({d}, reload) => accountView(id, d, reload, false));
 PAGES.replay = (view, id) => screen(view, () => api.get(`/api/replays/${q(id)}`), (d, reload) => accountView(id, d, reload, true));
 
 function accountView(id, d, reload, replay, livePrices = true) {
@@ -87,7 +87,7 @@ function accountView(id, d, reload, replay, livePrices = true) {
     panel({title: `Value against ${d.curve.benchmark_name}`}, lineChart({dates: d.curve.dates, series: [
       {name: fmt.nice(id), values: d.curve.equity}, {name: `${d.curve.benchmark_name}, same start`, values: d.curve.benchmark, isBenchmark: true}]})),
     panel({title: 'Holdings', sub: `${d.holdings.length} shares`,
-      end: !replay && !livePrices && btn('🔒 Live prices', {size: 'sm', onClick: () => upgradePrompt(lockedDetail('live_prices'))})}, table({rows: d.holdings, empty: empty('All cash', 'Nothing is held yet.'), cols: [
+      }, table({rows: d.holdings, empty: empty('All cash', 'Nothing is held yet.'), cols: [
       {head: 'Share', cell: x => share(x.asset)},
       {head: 'Units', end: true, cell: x => mono(fmt.num(x.units))},
       {head: 'Close', end: true, cell: x => mono(fmt.inr(x.price))},
@@ -126,10 +126,9 @@ function accountView(id, d, reload, replay, livePrices = true) {
 
 // ── review day ──────────────────────────────────────────────────────────────
 PAGES.reviews = view => screen(view, async () => {
-  const me = await Plan.mine();
-  const [data, approvals] = await Promise.all([api.get('/api/reviews'), me.agent_chat ? api.get('/api/agent/approvals').catch(() => []) : []]);
-  return {data, approvals, me};
-}, ({data, approvals, me}, reload) => {
+  const [data, approvals] = await Promise.all([api.get('/api/reviews'), api.get('/api/agent/approvals').catch(() => [])]);
+  return {data, approvals};
+}, ({data, approvals}, reload) => {
   const waiting = data.accounts.filter(a => a.waiting);
   return [
     pageHead({title: 'Review day', sub: 'On a review day each account proposes its new holdings. Nothing fills until you approve the list. Rejecting freezes the account. Both are written to the audit log.'}),
@@ -142,8 +141,7 @@ PAGES.reviews = view => screen(view, async () => {
     data.accounts.map(a => (a.waiting ? reviewList(a, data.now, reload) : panel({title: fmt.nice(a.account), end: tag('nothing waiting')},
       note(a.decisions[0] ? `The last list (${fmt.date(a.decisions[0].decided)}) was ${a.decisions[0].decision} by ${a.decisions[0].by}, ${fmt.when(a.decisions[0].at)}${a.decisions[0].late ? ', late' : ''}.` : 'No list decided yet.')))),
     data.accounts.length === 0 && panel({}, empty('No accounts to review', 'Review lists appear once you have a paper account.', btn('Import a paper', {kind: 'go', href: '#/papers/import'}))),
-    me.agent_chat ? agentRequests(approvals, reload) : panel({title: 'Agent requests', end: btn('🔒 Part of Pro', {size: 'sm', onClick: () => upgradePrompt(lockedDetail('agent_chat'))})},
-      note('The agent asks here before any action its policy keeps for you.')),
+    agentRequests(approvals, reload),
   ];
 });
 

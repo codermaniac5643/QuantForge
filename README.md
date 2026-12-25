@@ -114,9 +114,7 @@ Pass marks: worst drawdown within 35%, and yearly return, Sharpe ratio and retur
 
 ![Spec coverage](docs/screenshots/spec-coverage.png)
 
-**Plans.** Free gives 2 paid extractions a day (midnight India time); Pro and Premium are shown with prices to come. Runs on your own API key are not counted. There is no checkout yet. An admin can look at users' papers and plans, read only. Single sign-on through a central OAuth server is optional.
-
-![Plans](docs/screenshots/plans.png)
+**Admins and sign-in.** An admin can look, read only, at users' papers. Single sign-on through a central OAuth server is optional.
 
 **Charts.** A MarketSmith-style chart of NSE shares on the same adjusted prices the backtests use ([CHARTS.md](docs/spec/CHARTS.md)).
 
@@ -351,7 +349,7 @@ Display only: live prices never change a ledger ([LIVE_PRICES.md](docs/spec/LIVE
 <details>
 <summary><b>🖥 App and chart page</b>: <code>quantforge serve</code>, <code>quantforge charts build</code></summary>
 
-The app ([WEB_APP.md](docs/spec/WEB_APP.md)) is plain HTML, CSS and JavaScript in `web/app/` (no build step), in a light violet-to-pink glass design. A navbar groups research, strategies, paper trading and the agent, and a Plans page is ready for paid plans later. It covers paper import (arXiv or PDF), processing, paid extraction (asks first) and spec review, plus backtests with final capital, the paper accounts with live prices, the **review-day gate** (approve or reject each account's waiting list), the audit log, and the agent's note and chat.
+The app ([WEB_APP.md](docs/spec/WEB_APP.md)) is plain HTML, CSS and JavaScript in `web/app/` (no build step), in a light violet-to-pink glass design. A navbar groups research, strategies, paper trading and the agent. It covers paper import (arXiv or PDF), processing, paid extraction (asks first) and spec review, plus backtests with final capital, the paper accounts with live prices, the **review-day gate** (approve or reject each account's waiting list), the audit log, and the agent's note and chat.
 
 A MarketSmith-style chart of any of about 1,250 NSE shares, using the same adjusted prices the backtests use, with the Nifty 200 band and a relative-strength line ([CHARTS.md](docs/spec/CHARTS.md)). Every paper fill shows as an arrow. A trade list shows P&L, and each account's starting and final capital is shown. Charts print to A4 or export as PDF, JPG or PNG. It is read only, runs on 127.0.0.1 only, and needs a sign-in ([WEB_AUTH.md](docs/spec/WEB_AUTH.md)): run `alembic upgrade head` and `quantforge auth add-user <name>` once.
 
@@ -408,7 +406,7 @@ docs/                   specs, plans, reviews
 | Live prices (Upstox websocket) | ✅ Working, display only |
 | Chart page with paper trades, print and export | ✅ Working ([CHARTS.md](docs/spec/CHARTS.md)) |
 | Web sign-in (JWT, 12-hour sessions, lockout, CSRF) | ✅ Working ([WEB_AUTH.md](docs/spec/WEB_AUTH.md)) |
-| Multi-user app: private workspaces, plans and daily extraction limits, admin view, extraction progress, coverage panel, copy to your AI, delete | ✅ Working ([plans](docs/spec/PLANS_AND_PRIVACY.md)); no payment yet |
+| Multi-user app: private workspaces, admin view, extraction progress, coverage panel, copy to your AI, delete | ✅ Working ([privacy](docs/spec/PLANS_AND_PRIVACY.md)) |
 | App: pipeline, papers, strategies and evidence, backtests, paper accounts, review-day gate, audit, agent | ✅ Working ([WEB_APP.md](docs/spec/WEB_APP.md); from another PC through an SSH tunnel) |
 | Short selling, futures | ⬜ Not built |
 

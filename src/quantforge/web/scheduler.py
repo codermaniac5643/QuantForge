@@ -204,10 +204,8 @@ class Scheduler:
 def build(root: Path, jobs: JobQueue, backend=None) -> Scheduler:
     """The scheduler for this checkout, with the real clock, calendar and Upstox token file.
     With a `backend` (a shared host) it works for everyone: it updates each person's accounts, writes the agent's
-    note only for people on a plan that includes it, and runs the one price feed on the login of a person
-    whose plan includes live prices."""
+    note for everyone, and runs the one price feed on the login of the first person with a saved Upstox token."""
     from quantforge.backtesting.data import calendar
-    from quantforge.plans.service import build as build_plans
     from quantforge.prices.auth import TokenStore
     from quantforge.prices.config import load_prices_config
 
@@ -225,7 +223,6 @@ def build(root: Path, jobs: JobQueue, backend=None) -> Scheduler:
     extra: dict = {}
     if backend is not None and backend.workspaces is not None:
         people = backend.workspaces
-        plans = backend.plans or build_plans(root, backend.sessions, owner=people.owner)
         accounts = app["paper"]["accounts_dir"]
 
         def has_accounts(folder: Path) -> bool:
@@ -234,12 +231,12 @@ def build(root: Path, jobs: JobQueue, backend=None) -> Scheduler:
 
         def feed_root() -> Path | None:
             for name, folder in people.all():
-                if name and plans.allows(name, "live_prices") and TokenStore(prices.path("token", folder)).load():
+                if name and TokenStore(prices.path("token", folder)).load():
                     return folder
             return None
 
         extra = {"workspaces": lambda: [f for _, f in people.all() if has_accounts(f)] or [root],
-                 "note_workspaces": lambda: [f for n, f in people.all() if n and plans.allows(n, "agent_chat")],
+                 "note_workspaces": lambda: [f for n, f in people.all() if n],
                  "feed_root": feed_root}
 
     return Scheduler(root=root, jobs=jobs, plan=plan, now=lambda: datetime.now(zone), is_trading_day=trading,

@@ -62,7 +62,7 @@ $$('.reveal').forEach(el => seen.observe(el));
 // ── the navbar: the same sections and menus as the app ───────────────────
 QFNav.build($('#nav'));
 QFNav.mark('home');
-fetch('/api/me/plan', {credentials: 'same-origin'}).then(r => (r.ok ? r.json() : null)).then(me => me && QFNav.lock(me)).catch(() => {});
+fetch('/api/auth/me', {credentials: 'same-origin'}).then(r => (r.ok ? r.json() : null)).then(me => me && QFNav.lock(me)).catch(() => {});
 
 // ── the light follows the pointer; the main button leans and ripples ───────
 const spot = $('#spot');

@@ -7,14 +7,10 @@ const usd = (n, digits = 3) => `$${Number(n).toFixed(digits)}`;
 
 // ── agent ───────────────────────────────────────────────────────────────────
 PAGES.agent = view => screen(view, async () => {
-  const me = await Plan.mine();
-  if (!me.agent_chat) return {locked: true};
   const [note_, approvals, spend] = await Promise.all([
     api.get('/api/agent/note'), api.get('/api/agent/approvals').catch(() => []), api.get('/api/agent/spend').catch(() => null)]);
   return {dailyNote: note_, approvals, spend};
-}, ({locked, dailyNote, approvals, spend}, reload) => {
-  if (locked) return [pageHead({title: 'Agent', tags: tag('locked', 'orange'), sub: 'It reads the accounts, writes a daily note and answers questions. It cannot place orders, change rules or approve its own requests.'}),
-    lockedPanel('agent_chat')];
+}, ({dailyNote, approvals, spend}, reload) => {
   const lines = App.chat || (App.chat = []);   // the conversation survives a refresh of this screen
   const log = h('div', {class: 'chat', 'aria-live': 'polite'});
   const drawLog = typing => {
@@ -114,10 +110,10 @@ PAGES.audit = view => screen(view, () => api.get('/api/audit?limit=500'), data =
 
 // ── system ──────────────────────────────────────────────────────────────────
 PAGES.system = view => screen(view, async () => {
-  const [s, me] = await Promise.all([api.get('/api/system'), Plan.mine()]);
-  const spend = me.agent_chat ? await api.get('/api/agent/spend').catch(() => null) : null;
-  return {s, me, spend};
-}, ({s, me, spend}) => {
+  const s = await api.get('/api/system');
+  const spend = await api.get('/api/agent/spend').catch(() => null);
+  return {s, spend};
+}, ({s, spend}) => {
   const hours = s.upstox_token_saved_at ? (Date.now() - new Date(s.upstox_token_saved_at).getTime()) / 3.6e6 : null;
   const connect = async e => {
     const r = await act('/api/prices/login', {}, null, e.currentTarget);
@@ -126,17 +122,17 @@ PAGES.system = view => screen(view, async () => {
   const sch = s.scheduler;
   return [
     pageHead({title: 'System', sub: `Today on this server: ${fmt.date(s.today)}.`}),
-    !s.live_prices_included ? lockedPanel('live_prices') : (hours == null || hours > 20) && banner('warn', hours == null ? 'No Upstox sign-in saved' : 'The Upstox sign-in is probably out of date',
+    (hours == null || hours > 20) && banner('warn', hours == null ? 'No Upstox sign-in saved' : 'The Upstox sign-in is probably out of date',
       s.upstox_web_login ? 'Upstox tokens end every morning. Connect again to start the live prices.' : 'Upstox tokens end every morning. Run quantforge prices login.',
       s.upstox_web_login ? btn('Connect Upstox', {kind: 'go', size: 'sm', onClick: connect}) : null),
     stats([
       {label: 'Daily prices through', value: fmt.date(s.prices_through)},
       {label: 'Chart data through', value: fmt.date(s.charts_through)},
-      s.live_prices_included && {label: 'Newest live price', value: s.live_newest ? fmt.ago(s.live_newest) : 'none', note: `${s.live_prices} shares`},
-      s.live_prices_included && {label: 'Upstox sign-in saved', value: s.upstox_token_saved_at ? fmt.when(s.upstox_token_saved_at) : 'none'},
+      {label: 'Newest live price', value: s.live_newest ? fmt.ago(s.live_newest) : 'none', note: `${s.live_prices} shares`},
+      {label: 'Upstox sign-in saved', value: s.upstox_token_saved_at ? fmt.when(s.upstox_token_saved_at) : 'none'},
     ]),
     h('div', {class: 'grid', style: {'--min': '20rem'}},
-      panel({title: 'Agent model'}, !me.agent_chat ? note('The agent is part of the Pro plan. ', link('See the plans', '#/plans')) : spend ? h('div', {class: 'stack'},
+      panel({title: 'Agent model'}, spend ? h('div', {class: 'stack'},
         h('div', {class: 'row'}, mono(spend.model), tag(spend.enabled ? 'on' : 'off')),
         h('p', {}, `${usd(spend.spent_usd, 4)} spent today of ${usd(spend.limit_usd, 2)}, ${spend.calls} calls.`),
         h('div', {class: 'meter', style: {'--w': `${Math.min(100, (spend.spent_usd / (spend.limit_usd || 1)) * 100)}%`}})) : note('Spend is not available.')),

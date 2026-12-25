@@ -32,7 +32,6 @@ from sqlalchemy.orm import Session
 
 from quantforge.backtesting import paper, paper_review
 from quantforge.database.repositories.agent import Scope
-from quantforge.plans.service import PlanError, PlanService
 from quantforge.strategy.coverage import coverage_report
 from quantforge.strategy.export import build_prompt, parse_reply
 from quantforge.strategy.gaps import GapError, GapService
@@ -65,7 +64,6 @@ class Backend:
     upstox_web_login: bool = False                # the Connect Upstox button works (a hosted https redirect)
     hosted: bool = False                          # a shared host: paid work needs the person's own key
     vault: object | None = None                   # web/user_keys.KeyVault
-    plans: PlanService | None = None
     auth: object | None = None                    # auth/service.AuthService, for the admin screens
     workspaces: Workspaces | None = None          # one private folder per person
     runtime_for: Callable[..., object] | None = None   # (folder, Scope) -> AgentRuntime for that person
@@ -311,10 +309,6 @@ class _Scoped:
 def install(app: FastAPI, base: Backend) -> None:
     if base.workspaces is None:
         base.workspaces = Workspaces(base.root, lookup=oldest_user(base.sessions))
-    if base.plans is None:
-        from quantforge.plans.service import build as build_plans
-
-        base.plans = build_plans(base.root, base.sessions, owner=base.workspaces.owner)
     b = _Scoped(base)
     install_strategies(app, b)
 
@@ -352,8 +346,8 @@ def install(app: FastAPI, base: Backend) -> None:
         return _all_facts(b)
 
     @app.get("/api/accounts/{account}")
-    def account_detail(request: Request, account: str, fills: int = Query(300, ge=1, le=5000)) -> dict:
-        return _account_detail(b, account, fills, live_ok=base.plans.allows(_user(request), "live_prices"))
+    def account_detail(account: str, fills: int = Query(300, ge=1, le=5000)) -> dict:
+        return _account_detail(b, account, fills)
 
     # Replays: past days stepped through one at a time on past prices. Not live trading: never in the totals,
     # the review list, the agent's facts or the forward exam, and nothing about them can be changed here.
@@ -441,26 +435,7 @@ def install(app: FastAPI, base: Backend) -> None:
 
     # Agent: requests, note, chat, spend, audit ─────────────────────────────
 
-    # Plans ────────────────────────────────────────────────────────────────
-
-    def _need(request: Request, feature: str) -> None:
-        """403 with {code: upgrade_required, needed_plan} unless this person's plan includes the feature."""
-        try:
-            base.plans.require(_user(request), feature)
-        except PlanError as error:
-            raise HTTPException(error.status, error.detail) from None
-
-    @app.get("/api/plans")
-    def plans_catalogue() -> dict:
-        cfg = base.plans.config
-        return {"currency": cfg.currency, "yearly_discount_percent": cfg.yearly_discount_percent,
-                "plans": cfg.catalogue()}
-
-    @app.get("/api/me/plan")
-    def my_plan(request: Request) -> dict:
-        return base.plans.summary(_user(request))
-
-    # Admin: people and plans, and a read-only look at their papers and specs (never accounts, keys or chats) ─────────
+    # Admin: people, and a read-only look at their papers and specs (never accounts, keys or chats) ─────────
 
     def _admin(request: Request) -> str:
         user = _user(request)
@@ -473,13 +448,10 @@ def install(app: FastAPI, base: Backend) -> None:
         _admin(request)
         out = []
         for u in base.auth.users():
-            s = base.plans.summary(u["username"])
             out.append({"username": u["username"], "email": u["email"], "is_admin": u["is_admin"],
                         "disabled": u["disabled"], "created_at": u["created_at"].isoformat() if u["created_at"] else None,
                         "last_login_at": u["last_login_at"].isoformat() if u["last_login_at"] else None,
-                        "open_sessions": u["open_sessions"],
-                        "plan": {"plan": s["plan"], "label": s["label"], "period": s["period"],
-                                 "expires_at": s["expires_at"], "extractions": s["extractions"]}})
+                        "open_sessions": u["open_sessions"]})
         return out
 
     def _known_user(name: str) -> str:
@@ -498,7 +470,7 @@ def install(app: FastAPI, base: Backend) -> None:
         rows = _paper_rows(target)
         for row in rows:
             row["job"] = None
-        return {"username": target, "plan": base.plans.summary(target), "papers": rows}
+        return {"username": target, "papers": rows}
 
     @app.get("/api/admin/papers/{paper_id}")
     def admin_paper(paper_id: str, request: Request) -> dict:
@@ -520,24 +492,6 @@ def install(app: FastAPI, base: Backend) -> None:
         _admin(request)
         return _spec_view(_uuid(spec_id))
 
-    @app.put("/api/admin/users/{username}/plan")
-    async def admin_set_plan(username: str, request: Request) -> dict:
-        admin = _admin(request)
-        target = _known_user(username)
-        body = _body(await request.body())
-        try:
-            base.plans.activate(target, str(body.get("plan", "")), str(body.get("period", "monthly")), by=admin)
-        except ValueError as error:
-            raise HTTPException(400, str(error)) from None
-        return base.plans.summary(target)
-
-    @app.delete("/api/admin/users/{username}/plan")
-    def admin_end_plan(username: str, request: Request) -> dict:
-        _admin(request)
-        target = _known_user(username)
-        base.plans.end(target)
-        return base.plans.summary(target)
-
     @app.post("/api/admin/users/{username}/disable")
     def admin_disable(username: str, request: Request) -> dict:
         admin = _admin(request)
@@ -558,7 +512,6 @@ def install(app: FastAPI, base: Backend) -> None:
 
     @app.get("/api/agent/approvals")
     def agent_approvals(request: Request) -> list[dict]:
-        _need(request, "agent_chat")
         out = []
         for a in b.runtime().sink.pending():
             out.append({"id": str(a.id), "tool": a.tool, "account": a.account, "arguments": a.arguments,
@@ -567,7 +520,6 @@ def install(app: FastAPI, base: Backend) -> None:
         return out
 
     async def _agent_decision(approval_id: str, request: Request, approve: bool) -> dict:
-        _need(request, "agent_chat")
         try:
             ident = uuid.UUID(approval_id)
         except ValueError:
@@ -593,7 +545,6 @@ def install(app: FastAPI, base: Backend) -> None:
 
     @app.get("/api/agent/note")
     def agent_note(request: Request) -> dict:
-        _need(request, "agent_chat")
         folder = b.root / json.loads((b.config_dir / "llm.json").read_text(encoding="utf-8"))["agents"]["daily_note"]["folder"]
         notes = sorted(folder.glob("*.md")) if folder.is_dir() else []
         if not notes:
@@ -602,7 +553,6 @@ def install(app: FastAPI, base: Backend) -> None:
 
     @app.get("/api/agent/spend")
     def agent_spend(request: Request) -> dict:
-        _need(request, "agent_chat")
         from quantforge.config.loader import load_agents_llm_config
         from quantforge.llm.daily_budget import DailySpendGuard
 
@@ -615,7 +565,6 @@ def install(app: FastAPI, base: Backend) -> None:
     async def agent_chat(request: Request) -> dict:
         from starlette.concurrency import run_in_threadpool
 
-        _need(request, "agent_chat")
 
         text = str(_body(await request.body(), 10_000).get("message", "")).strip()
         if not text:
@@ -846,25 +795,9 @@ def install(app: FastAPI, base: Backend) -> None:
         user = _user(request)
         provider = json.loads((b.config_dir / "llm.json").read_text(encoding="utf-8"))["strategy_extraction"]["provider"]["name"]
         own = b.vault.environment(user).get(PROVIDERS[provider][0])
-        reserved = None
-        if own is None:
-            # No key of their own: the run is on the platform, so the plan's extraction allowance applies.
-            try:
-                reserved = base.plans.reserve_extraction(user, ident)
-            except PlanError as error:
-                raise HTTPException(error.status, error.detail) from None
-
-        def settle(job) -> None:
-            if reserved and job.state != "done":
-                base.plans.release(reserved)            # a failed run does not use up an extraction
-        try:
-            return _start("extract", "extract the strategy (paid)", request,
-                          ["strategy", "extract", "single", ident, "--json"], ident,
-                          env={PROVIDERS[provider][0]: own} if own else None, then=settle)
-        except HTTPException:
-            if reserved:
-                base.plans.release(reserved)
-            raise
+        return _start("extract", "extract the strategy (paid)", request,
+                      ["strategy", "extract", "single", ident, "--json"], ident,
+                      env={PROVIDERS[provider][0]: own} if own else None)
 
     @app.get("/api/specs/{spec_id}")
     def spec_detail(spec_id: str, request: Request) -> dict:
@@ -1170,8 +1103,7 @@ def install(app: FastAPI, base: Backend) -> None:
         from quantforge.charts.settings import load_chart_settings
 
         user = _user(request)
-        live_ok = base.plans.allows(user, "live_prices")
-        info: dict = {"today": str(b.today()), "live_prices_included": live_ok}
+        info: dict = {"today": str(b.today())}
         daily = sorted((b.data_dir / "nse" / "daily").glob("*.parquet")) if (b.data_dir / "nse" / "daily").is_dir() else []
         try:
             info["prices_through"] = str(pd.read_parquet(daily[-1], columns=["date"]).date.max().date()) if daily else None
@@ -1189,7 +1121,7 @@ def install(app: FastAPI, base: Backend) -> None:
             info["feed_stale_after_seconds"] = config.storage.stale_after_seconds
         except Exception:      # noqa: BLE001
             info["upstox_token_saved_at"] = None
-        live = _live_prices(b) if live_ok else {}
+        live = _live_prices(b)
         newest = max((v["updated_at"] for v in live.values() if v["updated_at"]), default=None)
         info["live_prices"] = len(live)
         info["live_newest"] = newest
@@ -1203,9 +1135,7 @@ def install(app: FastAPI, base: Backend) -> None:
                     upcoming.append(str(day))
             info["calendar"] = {"next_holidays": upcoming[:5]}
         info["scheduler"] = b.scheduler.status() if b.scheduler is not None and user == base.owner_name() else None
-        info["upstox_web_login"] = b.upstox_web_login and live_ok
-        if not live_ok:
-            info["upstox_token_saved_at"] = None
+        info["upstox_web_login"] = b.upstox_web_login
         return info
 
 

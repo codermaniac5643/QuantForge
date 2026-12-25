@@ -58,7 +58,7 @@ def add_user_cmd(username: str, email: str | None, admin: bool) -> None:
 @auth_group.command("make-admin")
 @click.argument("username")
 def make_admin_cmd(username: str) -> None:
-    """Give a user the admin role: every feature, and the user and plan screens."""
+    """Give a user the admin role: and the user screens."""
     _run(lambda: _service().set_admin(username, True))
     click.echo("admin")
 
@@ -131,48 +131,3 @@ def events_cmd(limit: int) -> None:
     """Recent sign-ins, failures, locks and user changes (newest first)."""
     for e in _run(lambda: _service().events(limit)):
         click.echo(f"{e.at.astimezone():%Y-%m-%d %H:%M:%S}  {e.username:<16} {e.event:<16} {e.detail or ''}")
-
-
-# ── plans ───────────────────────────────────────────────────────────────────
-
-def _plans():
-    from quantforge.database.connection import SessionLocal
-    from quantforge.plans.service import build
-    from quantforge.web.workspace import Workspaces, oldest_user
-
-    return build(Path.cwd(), SessionLocal, owner=Workspaces(Path.cwd(), lookup=oldest_user(SessionLocal)).owner)
-
-
-@auth_group.command("set-plan")
-@click.argument("username")
-@click.argument("plan", type=click.Choice(["pro", "premium"]))
-@click.option("--period", type=click.Choice(["monthly", "yearly"]), default="monthly", show_default=True)
-def set_plan_cmd(username: str, plan: str, period: str) -> None:
-    """Put a user on Pro or Premium from now, for a month or a year (the payment step does the same)."""
-    service = _service()
-    name = _run(lambda: service.check_username(username))
-    if name not in {u["username"] for u in _run(service.users)}:
-        raise click.ClickException(f"no user called {name!r}")
-    plans = _plans()
-    now = plans.activate(name, plan, period, by="terminal")
-    price = plans.config.price(plan, period)
-    click.echo(f"{name} is on {plan} ({period}, {plans.config.currency} {price}) until {now['expires_at']}")
-
-
-@auth_group.command("end-plan")
-@click.argument("username")
-def end_plan_cmd(username: str) -> None:
-    """Move a user back to Free."""
-    _plans().end(_run(lambda: _service().check_username(username)))
-    click.echo("back on Free")
-
-
-@auth_group.command("plans")
-def plans_cmd() -> None:
-    """Every user with the plan they are on, and their extractions used."""
-    plans = _plans()
-    for u in _run(_service().users):
-        s = plans.summary(u["username"])
-        used = s["extractions"]
-        limit = "no limit" if used["limit"] is None else f"{used['used']} of {used['limit']} used"
-        click.echo(f"{u['username']:<20} {s['label']:<8} {s['period'] or '-':<8} until {s['expires_at'] or '-':<27} extractions: {limit}")
